@@ -13,11 +13,15 @@ const props = defineProps({
   clima: { type: Object, default: null },
   climaCargando: { type: Boolean, default: false },
   capital: { type: String, default: '' },
+  municipio: { type: String, default: '' },
+  eventos: { type: Array, default: () => [] },
+  eventosCargando: { type: Boolean, default: false },
+  eventosError: { type: String, default: '' },
   hayAnterior: { type: Boolean, default: false },
   haySiguiente: { type: Boolean, default: false },
   modoEscritorio: { type: Boolean, default: false }
 })
-const emit = defineEmits(['cerrar', 'anterior', 'siguiente', 'abrir-planta', 'reintentar'])
+const emit = defineEmits(['cerrar', 'anterior', 'siguiente', 'abrir-planta', 'reintentar', 'reintentar-eventos', 'volver-estado'])
 
 const panel = ref(null)
 const botonCerrar = ref(null)
@@ -69,6 +73,54 @@ function atraparFoco(e) {
 function metaPlanta(p) {
   return [etiquetaClima(p.tipoClima), etiquetaLuz(p.luzSol)].filter(Boolean)
 }
+
+const ICONOS_EVENTO = {
+  reforestacion: 'jacaranda',
+  feria: 'flor',
+  taller: 'libro',
+  jornada: 'brote',
+  noticia: 'noticia',
+  otro: 'calendario'
+}
+
+function iconoEvento(tipo) {
+  const clave = String(tipo || '').toLowerCase().trim()
+  return ICONOS_EVENTO[clave] || 'calendario'
+}
+
+function formatearFechaEvento(fecha) {
+  if (!fecha || typeof fecha !== 'string' || !fecha.trim()) return 'Fecha por confirmar'
+  const limpio = fecha.trim()
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(limpio)
+  let d = null
+  if (m) {
+    d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  } else {
+    const intento = new Date(limpio)
+    if (!Number.isNaN(intento.getTime())) d = intento
+  }
+  if (!d || Number.isNaN(d.getTime())) return 'Fecha por confirmar'
+  try {
+    return new Intl.DateTimeFormat('es-MX', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    }).format(d)
+  } catch {
+    return limpio
+  }
+}
+
+function urlSegura(url) {
+  if (!url || typeof url !== 'string') return ''
+  try {
+    const u = new URL(url.trim())
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.href
+  } catch {
+    // URL inválida
+  }
+  return ''
+}
 </script>
 
 <template>
@@ -100,6 +152,10 @@ function metaPlanta(p) {
             <p class="drawer-clima-pred">
               <Icono :nombre="iconoPredominante" :tamano="15" />
               {{ estado?.climaPredominante || 'Clima no registrado' }}
+            </p>
+            <p v-if="municipio" class="drawer-municipio">
+              <Icono nombre="ubicacion" :tamano="15" />
+              <span>Municipio: <strong>{{ municipio }}</strong></span>
             </p>
           </div>
           <div class="drawer-acciones">
@@ -157,8 +213,76 @@ function metaPlanta(p) {
             </p>
           </section>
 
-          <!-- Plantas -->
-          <section class="plantas-seccion" aria-labelledby="drawer-plantas-titulo">
+          <!-- Eventos por municipio (cuando hay un municipio seleccionado: NO muestra plantas) -->
+          <section v-if="municipio" class="eventos-seccion" aria-labelledby="drawer-eventos-titulo">
+            <div class="eventos-encabezado">
+              <h3 id="drawer-eventos-titulo" class="plantas-titulo">
+                Eventos en {{ municipio }}
+              </h3>
+              <button type="button" class="boton-volver-estado" @click="emit('volver-estado')">
+                <Icono nombre="chevronIzquierda" :tamano="14" /> Plantas del estado
+              </button>
+            </div>
+
+            <div v-if="eventosCargando" class="plantas-skeleton" aria-label="Cargando eventos">
+              <div v-for="n in 3" :key="n" class="sk-evento">
+                <div class="skeleton sk-mini"></div>
+                <div class="sk-fila-texto">
+                  <div class="skeleton sk-linea" style="width: 75%; height: 14px"></div>
+                  <div class="skeleton sk-linea" style="width: 45%"></div>
+                  <div class="skeleton sk-linea" style="width: 90%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div v-else-if="eventosError" class="drawer-vacio">
+              <Icono nombre="advertencia" :tamano="28" />
+              <p>{{ eventosError }}</p>
+              <button type="button" class="boton-texto" @click="emit('reintentar-eventos')">Reintentar</button>
+            </div>
+
+            <ul v-else-if="eventos.length" class="eventos-lista">
+              <li v-for="(ev, idx) in eventos" :key="idx" class="evento-item">
+                <div class="evento-fila-top">
+                  <span class="evento-icono-caja">
+                    <Icono :nombre="iconoEvento(ev.tipo)" :tamano="18" />
+                  </span>
+                  <div class="evento-info">
+                    <h4 class="evento-titulo">{{ ev.titulo }}</h4>
+                    <div class="evento-meta">
+                      <span>
+                        <Icono nombre="calendario" :tamano="13" />
+                        {{ formatearFechaEvento(ev.fecha) }}
+                      </span>
+                      <span v-if="ev.lugar">
+                        <Icono nombre="ubicacion" :tamano="13" />
+                        {{ ev.lugar }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <p v-if="ev.descripcion" class="evento-desc">{{ ev.descripcion }}</p>
+                <a
+                  v-if="urlSegura(ev.url)"
+                  :href="urlSegura(ev.url)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="evento-enlace"
+                >
+                  Ver fuente<template v-if="ev.fuente"> ({{ ev.fuente }})</template>
+                  <Icono nombre="enlace" :tamano="13" />
+                </a>
+              </li>
+            </ul>
+
+            <div v-else class="drawer-vacio">
+              <Icono nombre="calendario" :tamano="28" />
+              <p>No encontramos eventos recientes en este municipio</p>
+            </div>
+          </section>
+
+          <!-- Plantas del estado (cuando se selecciona el estado) -->
+          <section v-else class="plantas-seccion" aria-labelledby="drawer-plantas-titulo">
             <div v-if="cargando" class="plantas-skeleton">
               <div class="skeleton sk-linea" style="width: 35%; height: 16px; margin-bottom: 14px"></div>
               <div v-for="n in 4" :key="n" class="sk-fila">
@@ -189,7 +313,7 @@ function metaPlanta(p) {
               <ul v-if="plantasFiltradas.length" class="plantas-lista">
                 <li v-for="pl in plantasFiltradas" :key="pl.idPlanta">
                   <button type="button" class="planta-fila" @click="emit('abrir-planta', pl)">
-                    <PlantaImagen class="planta-fila-img" :src="pl.urlImagen" :alt="pl.nombrePlanta" />
+                    <PlantaImagen class="planta-fila-img" :src="pl.urlImagen" :alt="pl.nombrePlanta" :ancho="120" />
                     <span class="planta-fila-info">
                       <span class="planta-fila-nombre">{{ pl.nombrePlanta }}</span>
                       <em v-if="pl.nombreCientifico" class="planta-fila-cientifico">{{ pl.nombreCientifico }}</em>
@@ -284,6 +408,17 @@ function metaPlanta(p) {
   gap: 6px;
   font-size: 0.86rem;
   color: #6b7570;
+}
+.drawer-municipio {
+  margin: 6px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: #2b5e3f;
+}
+.drawer-municipio strong {
+  font-weight: 700;
 }
 .drawer-acciones { display: flex; gap: 6px; flex-shrink: 0; }
 .boton-circulo {
@@ -406,6 +541,124 @@ function metaPlanta(p) {
 .drawer-vacio { text-align: center; padding: 28px 10px; color: #8a948e; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .drawer-vacio p { margin: 0; font-size: 0.9rem; }
 .boton-texto { background: none; border: none; color: #2e7d32; font-weight: 600; cursor: pointer; font: inherit; }
+
+/* Eventos del municipio */
+.eventos-seccion {
+  margin-bottom: 22px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.eventos-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.eventos-encabezado .plantas-titulo {
+  margin: 0;
+}
+.boton-volver-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f1f5f2;
+  border: 1px solid #d5e0d8;
+  color: #2b5e3f;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.boton-volver-estado:hover {
+  background: #e3ece6;
+}
+.eventos-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.evento-item {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.evento-fila-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.evento-icono-caja {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #e8f5e9;
+  color: #2b5e3f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.evento-info {
+  flex: 1;
+  min-width: 0;
+}
+.evento-titulo {
+  margin: 0 0 4px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #1d2b22;
+  line-height: 1.3;
+}
+.evento-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 0.78rem;
+  color: #6b7570;
+}
+.evento-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.evento-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #37413c;
+}
+.evento-enlace {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #2b5e3f;
+  text-decoration: none;
+}
+.evento-enlace:hover {
+  text-decoration: underline;
+}
+.sk-evento {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #eef0ef;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
 
 /* Skeleton */
 .sk-linea { height: 11px; border-radius: 6px; margin-bottom: 8px; }

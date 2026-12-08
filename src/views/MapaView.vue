@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import api, { mensajeError } from '@/services/api'
 import Breadcrumb from '@/components/Breadcrumb.vue'
+import Icono from '@/components/Icono.vue'
 import PlantaDetalleModal from '@/components/PlantaDetalleModal.vue'
 import EstadoDrawer from '@/components/mapa/EstadoDrawer.vue'
 import estadosSvg from '@/assets/data/mexico-estados.json'
@@ -9,6 +10,16 @@ import { normalizar } from '@/utils/plantas'
 import { useInsigniasStore } from '@/stores/insignias'
 
 const insignias = useInsigniasStore()
+
+// Caché en memoria de municipios estáticos (/data/municipios/indice.json y {cve}.json)
+let cacheIndiceMunicipios = null
+let promesaIndiceMunicipios = null
+const cacheMunicipiosPorCve = new Map()
+
+// Caché en memoria de eventos por municipio durante la sesión (GET /ia/eventos)
+const cacheEventosMunicipio = new Map()
+
+const VIEWBOX_BASE = [0, 0, 1024, 768]
 
 // Capitales para el clima en tiempo real (de mapa.js, con claves corregidas)
 const CAPITALES = {
@@ -64,6 +75,16 @@ const mapaContenedor = ref(null)
 const tooltip = ref({ visible: false, x: 0, y: 0, nombre: '', detalle: '' })
 
 const activo = ref(null) // nombre normalizado del path activo
+const municipiosActivos = ref([]) // [{ cve, nombre, d }]
+const municipioSeleccionado = ref(null) // { cve, nombre, d } | null
+const eventosMunicipio = ref([])
+const cargandoEventos = ref(false)
+const errorEventos = ref('')
+let peticionEventos = 0
+const viewBoxActual = ref([...VIEWBOX_BASE])
+const viewBoxTexto = computed(() => viewBoxActual.value.map((n) => Number(n.toFixed(2))).join(' '))
+let rafViewBox = 0
+
 const panelVisible = ref(false)
 const cargandoPanel = ref(false)
 const errorPanel = ref('')
@@ -72,10 +93,21 @@ const climaPanel = ref(null) // respuesta /externo/clima o null
 const climaCargando = ref(false)
 const plantaSeleccionada = ref(null)
 
-// Abre el detalle de una planta del panel y cuenta la visita para las insignias (igual que el catálogo).
+// Abre el detalle de una planta del panel y cuenta la visita para las insignias y vistas.
 function abrirPlanta(p) {
   plantaSeleccionada.value = p
   insignias.evento('VER_PLANTA', p.idPlanta)
+  api
+    .post(`/plantas/${p.idPlanta}/vista`)
+    .then(({ data }) => {
+      if (data && typeof data.vistas === 'number') {
+        p.vistas = data.vistas
+        if (plantaSeleccionada.value && plantaSeleccionada.value.idPlanta === p.idPlanta) {
+          plantaSeleccionada.value = { ...plantaSeleccionada.value, vistas: data.vistas }
+        }
+      }
+    })
+    .catch(() => {})
 }
 
 const indiceBd = computed(() => {
@@ -107,12 +139,127 @@ async function cargarEstados() {
   }
 }
 
+/* ---------- Zoom (viewBox) y Municipios ---------- */
+function calcularCajaEstado(d) {
+  const nums = String(d || '').match(/-?\d+(?:\.\d+)?/g)
+  if (!nums || nums.length < 2) return [...VIEWBOX_BASE]
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (let i = 0; i < nums.length - 1; i += 2) {
+    const x = parseFloat(nums[i])
+    const y = parseFloat(nums[i + 1])
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  const w = Math.max(maxX - minX, 16)
+  const h = Math.max(maxY - minY, 16)
+  const padX = w * 0.2
+  const padY = h * 0.2
+  let vx = minX - padX
+  let vy = minY - padY
+  let vw = w + padX * 2
+  let vh = h + padY * 2
+  const ratio = VIEWBOX_BASE[2] / VIEWBOX_BASE[3]
+  if (vw / vh > ratio) {
+    const nuevoAlto = vw / ratio
+    vy -= (nuevoAlto - vh) / 2
+    vh = nuevoAlto
+  } else {
+    const nuevoAncho = vh * ratio
+    vx -= (nuevoAncho - vw) / 2
+    vw = nuevoAncho
+  }
+  return [vx, vy, vw, vh]
+}
+
+function animarViewBox(destino) {
+  if (rafViewBox) {
+    cancelAnimationFrame(rafViewBox)
+    rafViewBox = 0
+  }
+  const reduceMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (reduceMotion) {
+    viewBoxActual.value = [...destino]
+    return
+  }
+  const origen = [...viewBoxActual.value]
+  const duracion = 400
+  const inicio = performance.now()
+  const paso = (ahora) => {
+    const t = Math.min(1, (ahora - inicio) / duracion)
+    const ease = 1 - Math.pow(1 - t, 3)
+    viewBoxActual.value = origen.map((v, i) => v + (destino[i] - v) * ease)
+    if (t < 1) {
+      rafViewBox = requestAnimationFrame(paso)
+    } else {
+      rafViewBox = 0
+    }
+  }
+  rafViewBox = requestAnimationFrame(paso)
+}
+
+async function obtenerIndiceMunicipios() {
+  if (cacheIndiceMunicipios) return cacheIndiceMunicipios
+  if (!promesaIndiceMunicipios) {
+    promesaIndiceMunicipios = fetch('/data/municipios/indice.json')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((lista) => {
+        const mapa = new Map()
+        if (Array.isArray(lista)) {
+          for (const item of lista) {
+            if (item && item.nombre && item.cve) {
+              mapa.set(normalizar(item.nombre), String(item.cve))
+            }
+          }
+        }
+        cacheIndiceMunicipios = mapa
+        return mapa
+      })
+      .catch(() => {
+        promesaIndiceMunicipios = null
+        return new Map()
+      })
+  }
+  return promesaIndiceMunicipios
+}
+
+async function cargarMunicipiosEstado(nombreEstado) {
+  try {
+    const indice = await obtenerIndiceMunicipios()
+    const cve = indice.get(normalizar(nombreEstado))
+    if (!cve) return []
+    if (cacheMunicipiosPorCve.has(cve)) return cacheMunicipiosPorCve.get(cve)
+    const res = await fetch(`/data/municipios/${cve}.json`)
+    if (!res.ok) return []
+    const datos = await res.json()
+    const lista = Array.isArray(datos) ? datos : []
+    cacheMunicipiosPorCve.set(cve, lista)
+    return lista
+  } catch {
+    return []
+  }
+}
+
 /* ---------- Tooltip ---------- */
 function mostrarTooltip(p, e) {
   tooltip.value.nombre = p.info?.nombreEstado || p.nombre
   tooltip.value.detalle = p.info
     ? `${p.info.climaPredominante || 'Clima no registrado'} · ${p.info.cantidadPlantas} planta(s)`
     : 'Sin datos registrados'
+  tooltip.value.visible = true
+  moverTooltip(e)
+}
+function mostrarTooltipMunicipio(m, e) {
+  tooltip.value.nombre = m.nombre
+  tooltip.value.detalle =
+    pathActivo.value?.info?.nombreEstado || pathActivo.value?.nombre || 'Municipio'
   tooltip.value.visible = true
   moverTooltip(e)
 }
@@ -132,6 +279,13 @@ async function seleccionar(p) {
   if (!p.info) return
   ocultarTooltip()
   activo.value = p.clave
+  municipioSeleccionado.value = null
+  eventosMunicipio.value = []
+  errorEventos.value = ''
+  cargandoEventos.value = false
+  peticionEventos++
+  municipiosActivos.value = []
+  animarViewBox(calcularCajaEstado(p.d))
   panelVisible.value = true
   insignias.evento('VER_ESTADO', p.info.idEstado)
   const id = ++peticion
@@ -140,6 +294,10 @@ async function seleccionar(p) {
   datosPanel.value = null
   climaPanel.value = null
   climaCargando.value = true
+
+  cargarMunicipiosEstado(p.nombre || p.info.nombreEstado).then((lista) => {
+    if (id === peticion) municipiosActivos.value = lista
+  })
 
   const consulta = CAPITALES[p.clave] || `${p.info.nombreEstado},MX`
   api.get('/externo/clima', { params: { q: consulta } })
@@ -162,11 +320,76 @@ async function seleccionar(p) {
   }
 }
 
+async function cargarEventosDeMunicipio(nombreEstado, nombreMunicipio, { forzar = false } = {}) {
+  const claveCache = `${normalizar(nombreEstado)}::${normalizar(nombreMunicipio)}`
+  if (!forzar && cacheEventosMunicipio.has(claveCache)) {
+    eventosMunicipio.value = cacheEventosMunicipio.get(claveCache)
+    cargandoEventos.value = false
+    errorEventos.value = ''
+    return
+  }
+  const id = ++peticionEventos
+  cargandoEventos.value = true
+  errorEventos.value = ''
+  eventosMunicipio.value = []
+  try {
+    const { data } = await api.get('/ia/eventos', {
+      params: { estado: nombreEstado, municipio: nombreMunicipio }
+    })
+    if (id !== peticionEventos) return
+    const lista = Array.isArray(data?.eventos) ? data.eventos : []
+    cacheEventosMunicipio.set(claveCache, lista)
+    eventosMunicipio.value = lista
+  } catch (err) {
+    if (id !== peticionEventos) return
+    if (err?.response?.status === 429) {
+      errorEventos.value =
+        err?.response?.data?.message || mensajeError(err, 'Se alcanzó el límite diario de eventos.')
+    } else {
+      errorEventos.value = 'No pudimos cargar los eventos'
+    }
+  } finally {
+    if (id === peticionEventos) cargandoEventos.value = false
+  }
+}
+
+function seleccionarMunicipio(m) {
+  municipioSeleccionado.value = m
+  panelVisible.value = true
+  const nombreEstado = estadoPanel.value?.nombreEstado || pathActivo.value?.nombre || ''
+  if (nombreEstado && m?.nombre) {
+    cargarEventosDeMunicipio(nombreEstado, m.nombre)
+  }
+}
+
+function reintentarEventos() {
+  const m = municipioSeleccionado.value
+  const nombreEstado = estadoPanel.value?.nombreEstado || pathActivo.value?.nombre || ''
+  if (m?.nombre && nombreEstado) {
+    cargarEventosDeMunicipio(nombreEstado, m.nombre, { forzar: true })
+  }
+}
+
+function volverAEstado() {
+  peticionEventos++
+  municipioSeleccionado.value = null
+  eventosMunicipio.value = []
+  errorEventos.value = ''
+  cargandoEventos.value = false
+}
+
 function cerrarPanel() {
   const clave = activo.value
   panelVisible.value = false
   activo.value = null
+  municipioSeleccionado.value = null
+  eventosMunicipio.value = []
+  errorEventos.value = ''
+  cargandoEventos.value = false
+  municipiosActivos.value = []
+  animarViewBox(VIEWBOX_BASE)
   peticion++
+  peticionEventos++
   // Devuelve el foco al estado del mapa
   nextTick(() => {
     if (!clave) return
@@ -176,10 +399,20 @@ function cerrarPanel() {
   })
 }
 
+function verTodoMexico() {
+  cerrarPanel()
+}
+
 function onKeyPath(e, p) {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
     seleccionar(p)
+  }
+}
+function onKeyMunicipio(e, m) {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    seleccionarMunicipio(m)
   }
 }
 function onKeyGlobal(e) {
@@ -241,6 +474,7 @@ onMounted(() => {
   mql.addEventListener?.('change', actualizarEscritorio)
 })
 onBeforeUnmount(() => {
+  if (rafViewBox) cancelAnimationFrame(rafViewBox)
   document.removeEventListener('keydown', onKeyGlobal)
   mql?.removeEventListener?.('change', actualizarEscritorio)
 })
@@ -260,9 +494,16 @@ onBeforeUnmount(() => {
 
       <div class="mapa-layout">
         <div ref="mapaContenedor" class="mapa-svg-contenedor" :class="{ cargando: cargandoEstados }" @click="onClicMapa">
+          <div v-if="activo" class="mapa-barra-acciones" @click.stop>
+            <button type="button" class="boton-ver-mexico" @click="verTodoMexico">
+              <Icono nombre="mapa" :tamano="16" />
+              Ver todo México
+            </button>
+          </div>
+
           <svg
             class="mapa-mexico"
-            viewBox="0 0 1024 768"
+            :viewBox="viewBoxTexto"
             preserveAspectRatio="xMidYMid meet"
             xmlns="http://www.w3.org/2000/svg"
             role="group"
@@ -287,6 +528,33 @@ onBeforeUnmount(() => {
               @click="p.info && $event.stopPropagation(); seleccionar(p)"
               @keydown="onKeyPath($event, p)"
             />
+
+            <g
+              v-if="municipiosActivos.length"
+              class="capa-municipios"
+              role="group"
+              aria-label="Municipios del estado seleccionado"
+            >
+              <path
+                v-for="m in municipiosActivos"
+                :key="m.cve"
+                :d="m.d"
+                :data-cve-municipio="m.cve"
+                class="municipio-path"
+                :class="{ activo: municipioSeleccionado?.cve === m.cve }"
+                tabindex="0"
+                role="button"
+                :aria-label="`Municipio ${m.nombre}`"
+                :aria-pressed="municipioSeleccionado?.cve === m.cve"
+                @mouseenter="mostrarTooltipMunicipio(m, $event)"
+                @mousemove="moverTooltip"
+                @mouseleave="ocultarTooltip"
+                @focus="mostrarTooltipMunicipio(m, null)"
+                @blur="ocultarTooltip"
+                @click.stop="seleccionarMunicipio(m)"
+                @keydown="onKeyMunicipio($event, m)"
+              />
+            </g>
           </svg>
 
           <div
@@ -317,6 +585,10 @@ onBeforeUnmount(() => {
       :clima="climaPanel"
       :clima-cargando="climaCargando"
       :capital="capitalPanel"
+      :municipio="municipioSeleccionado?.nombre || ''"
+      :eventos="eventosMunicipio"
+      :eventos-cargando="cargandoEventos"
+      :eventos-error="errorEventos"
       :hay-anterior="!!anterior"
       :hay-siguiente="!!siguiente"
       :modo-escritorio="escritorio"
@@ -325,6 +597,8 @@ onBeforeUnmount(() => {
       @siguiente="irA(siguiente)"
       @abrir-planta="abrirPlanta"
       @reintentar="reintentar"
+      @reintentar-eventos="reintentarEventos"
+      @volver-estado="volverAEstado"
     />
 
     <PlantaDetalleModal :show="!!plantaSeleccionada" :planta="plantaSeleccionada" @close="plantaSeleccionada = null" />
@@ -367,10 +641,42 @@ onBeforeUnmount(() => {
   overflow: visible;
 }
 
+.mapa-barra-acciones {
+  width: 100%;
+  max-width: 900px;
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 8px;
+}
+.boton-ver-mexico {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid #2b5e3f;
+  background: #ffffff;
+  color: #2b5e3f;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: background 0.15s, color 0.15s;
+}
+.boton-ver-mexico:hover {
+  background: #2b5e3f;
+  color: #ffffff;
+}
+.boton-ver-mexico:focus-visible {
+  outline: 2px solid #2e7d32;
+  outline-offset: 2px;
+}
+
 .estado-path {
   fill: #c8e6c9;
   stroke: #ffffff;
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
   cursor: pointer;
   transition: fill 0.2s ease, stroke 0.2s ease, stroke-width 0.2s ease;
   outline: none;
@@ -381,7 +687,28 @@ onBeforeUnmount(() => {
 .estado-path:hover,
 .estado-path:focus-visible { fill: #66bb6a; stroke: #1b5e20; stroke-width: 2.5; }
 .estado-path.sin-registro:hover { fill: #eeeeee; stroke: #bbb; stroke-width: 1.5; }
-.estado-path.activo { fill: #2e7d32; stroke: #003300; stroke-width: 3; }
+.estado-path.activo { fill: #2e7d32; stroke: #003300; stroke-width: 2.5; }
+
+.municipio-path {
+  fill: rgba(255, 255, 255, 0.08);
+  stroke: rgba(255, 255, 255, 0.82);
+  stroke-width: 0.85;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  outline: none;
+  transition: fill 0.15s ease, stroke 0.15s ease, stroke-width 0.15s ease;
+}
+.municipio-path:hover,
+.municipio-path:focus-visible {
+  fill: #66bb6a;
+  stroke: #ffffff;
+  stroke-width: 1.6;
+}
+.municipio-path.activo {
+  fill: #81c784;
+  stroke: #003300;
+  stroke-width: 2;
+}
 
 .tooltip-estado {
   position: absolute;

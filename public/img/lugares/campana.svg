@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice">
+  <rect width="320" height="180" fill="#e6f1ee"/>
+  <circle cx="58" cy="38" r="15" fill="#f6dfa4"/>
+  <rect y="132" width="320" height="48" fill="#cfe2c6"/>
+  <ellipse cx="160" cy="138" rx="74" ry="14" fill="#a3714f"/>
+  <rect x="155" y="72" width="10" height="66" fill="#8a6a4f"/>
+  <circle cx="160" cy="58" r="30" fill="#4c8a5e"/>
+  <circle cx="138" cy="74" r="18" fill="#5f9b6e"/>
+  <circle cx="184" cy="72" r="20" fill="#5f9b6e"/>
+  <circle cx="160" cy="40" r="16" fill="#7bb36f"/>
+  <path d="M60 146 C72 122 96 112 118 120 L136 126 C142 128 142 136 136 138 L104 140 C92 142 80 148 74 156 Z" fill="#e0b48f"/>
+  <path d="M60 146 L74 156 L52 168 L44 156 Z" fill="#7fa7c9"/>
+  <path d="M260 146 C248 122 224 112 202 120 L184 126 C178 128 178 136 184 138 L216 140 C228 142 240 148 246 156 Z" fill="#b98764"/>
+  <path d="M260 146 L246 156 L268 168 L276 156 Z" fill="#c8734f"/>
+  <g fill="#5f9b6e">
+    <path d="M30 132 C26 120 34 116 38 124 C40 116 48 118 44 132 Z"/>
+    <path d="M282 132 C278 120 286 116 290 124 C292 116 300 118 296 132 Z"/>
+  </g>
+</svg>

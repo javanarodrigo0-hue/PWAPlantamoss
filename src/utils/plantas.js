@@ -58,6 +58,25 @@ export function urlSegura(url) {
   }
 }
 
+// Anchos que Wikimedia ya tiene generados en caché (los demás tardan o devuelven 429)
+const ANCHOS_WIKIMEDIA = [120, 250, 330, 500, 960, 1280]
+
+/**
+ * Para fotos de Wikimedia devuelve una miniatura del ancho pedido en lugar del
+ * original (que puede pesar varios MB). Otras URLs se devuelven sin cambios.
+ */
+export function miniatura(url, ancho = 330) {
+  const u = urlSegura(url)
+  if (!u || !/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//.test(u)) return u
+  const w = ANCHOS_WIKIMEDIA.find((a) => a >= ancho) || 1280
+  // Ya es miniatura: .../thumb/a/ab/Nombre.jpg/600px-Nombre.jpg
+  if (u.includes('/commons/thumb/')) return u.replace(/\/\d+px-([^/]+)$/, `/${w}px-$1`)
+  // Original: .../commons/a/ab/Nombre.jpg (solo formatos que Wikimedia escala directo)
+  const m = u.match(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+\.(?:jpe?g|png|webp))$/i)
+  if (!m) return u
+  return `${m[1]}/thumb/${m[2]}/${m[3]}/${m[4]}/${w}px-${m[4]}`
+}
+
 export function formatearFecha(iso, opciones = { year: 'numeric', month: 'long', day: 'numeric' }) {
   if (!iso) return ''
   const d = new Date(iso)

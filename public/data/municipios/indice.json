@@ -1,0 +1,130 @@
+[
+  {
+    "cve": "01",
+    "nombre": "Aguascalientes"
+  },
+  {
+    "cve": "02",
+    "nombre": "Baja California"
+  },
+  {
+    "cve": "03",
+    "nombre": "Baja California Sur"
+  },
+  {
+    "cve": "04",
+    "nombre": "Campeche"
+  },
+  {
+    "cve": "05",
+    "nombre": "Coahuila"
+  },
+  {
+    "cve": "06",
+    "nombre": "Colima"
+  },
+  {
+    "cve": "07",
+    "nombre": "Chiapas"
+  },
+  {
+    "cve": "08",
+    "nombre": "Chihuahua"
+  },
+  {
+    "cve": "09",
+    "nombre": "Ciudad de México"
+  },
+  {
+    "cve": "10",
+    "nombre": "Durango"
+  },
+  {
+    "cve": "11",
+    "nombre": "Guanajuato"
+  },
+  {
+    "cve": "12",
+    "nombre": "Guerrero"
+  },
+  {
+    "cve": "13",
+    "nombre": "Hidalgo"
+  },
+  {
+    "cve": "14",
+    "nombre": "Jalisco"
+  },
+  {
+    "cve": "15",
+    "nombre": "Estado de México"
+  },
+  {
+    "cve": "16",
+    "nombre": "Michoacán"
+  },
+  {
+    "cve": "17",
+    "nombre": "Morelos"
+  },
+  {
+    "cve": "18",
+    "nombre": "Nayarit"
+  },
+  {
+    "cve": "19",
+    "nombre": "Nuevo León"
+  },
+  {
+    "cve": "20",
+    "nombre": "Oaxaca"
+  },
+  {
+    "cve": "21",
+    "nombre": "Puebla"
+  },
+  {
+    "cve": "22",
+    "nombre": "Querétaro"
+  },
+  {
+    "cve": "23",
+    "nombre": "Quintana Roo"
+  },
+  {
+    "cve": "24",
+    "nombre": "San Luis Potosí"
+  },
+  {
+    "cve": "25",
+    "nombre": "Sinaloa"
+  },
+  {
+    "cve": "26",
+    "nombre": "Sonora"
+  },
+  {
+    "cve": "27",
+    "nombre": "Tabasco"
+  },
+  {
+    "cve": "28",
+    "nombre": "Tamaulipas"
+  },
+  {
+    "cve": "29",
+    "nombre": "Tlaxcala"
+  },
+  {
+    "cve": "30",
+    "nombre": "Veracruz"
+  },
+  {
+    "cve": "31",
+    "nombre": "Yucatán"
+  },
+  {
+    "cve": "32",
+    "nombre": "Zacatecas"
+  }
+]

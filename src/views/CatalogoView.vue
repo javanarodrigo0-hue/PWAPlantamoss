@@ -14,10 +14,21 @@ const route = useRoute()
 const router = useRouter()
 const insignias = useInsigniasStore()
 
-// Abre el detalle de una planta y cuenta la visita para las insignias.
+// Abre el detalle de una planta y cuenta la visita para las insignias y contador de vistas.
 function abrirPlanta(p) {
   seleccionada.value = p
   insignias.evento('VER_PLANTA', p.idPlanta)
+  api
+    .post(`/plantas/${p.idPlanta}/vista`)
+    .then(({ data }) => {
+      if (data && typeof data.vistas === 'number') {
+        p.vistas = data.vistas
+        if (seleccionada.value && seleccionada.value.idPlanta === p.idPlanta) {
+          seleccionada.value = { ...seleccionada.value, vistas: data.vistas }
+        }
+      }
+    })
+    .catch(() => {})
 }
 
 const estados = ref([])

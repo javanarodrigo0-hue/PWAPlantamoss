@@ -37,6 +37,7 @@ const routes = [
       { path: 'usuarios/crear', name: 'panel-usuarios-crear', component: () => import('../views/admin/AdminUsuarioFormView.vue'), meta: { roles: ['admin'], title: 'Registrar Usuario', breadcrumb: ['Administración', 'Usuarios', 'Registrar'] } },
       { path: 'usuarios/:id/editar', name: 'panel-usuarios-editar', component: () => import('../views/admin/AdminUsuarioFormView.vue'), props: true, meta: { roles: ['admin'], title: 'Editar Usuario', breadcrumb: ['Administración', 'Usuarios', 'Editar'] } },
       { path: 'plantas', name: 'panel-plantas', component: () => import('../views/editor/EditorPlantasView.vue'), meta: { roles: ['editor', 'admin'], title: 'Catálogo de Plantas', breadcrumb: ['Contenido', 'Plantas'] } },
+      { path: 'sugerencias', name: 'panel-sugerencias', component: () => import('../views/panel/PanelSugerenciasView.vue'), meta: { roles: ['editor', 'admin'], title: 'Sugerencias', breadcrumb: ['Contenido', 'Sugerencias'] } },
       { path: 'noticias', name: 'panel-noticias', component: () => import('../views/editor/EditorNoticiasView.vue'), meta: { roles: ['noticias', 'admin'], title: 'Noticias', breadcrumb: ['Contenido', 'Noticias'] } },
       { path: 'blogs', name: 'panel-blogs', component: () => import('../views/editor/EditorBlogsView.vue'), meta: { roles: ['noticias', 'admin'], title: 'Blogs', breadcrumb: ['Contenido', 'Blogs'] } }
     ]

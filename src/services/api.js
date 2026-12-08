@@ -5,7 +5,7 @@ export const USER_KEY = 'pm_user'
 export const REFRESH_KEY = 'pm_refresh'
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5080/api',
+  baseURL: import.meta.env?.VITE_API_URL || 'http://localhost:5080/api',
   headers: { Accept: 'application/json' },
   timeout: 20000
 })

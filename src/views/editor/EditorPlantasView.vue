@@ -1,5 +1,6 @@
 <script setup>
 import Icono from '@/components/Icono.vue'
+import SubirImagenes from '@/components/SubirImagenes.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { mensajeError } from '@/services/api'
@@ -108,17 +109,46 @@ async function cargar() {
     cargando.value = false
   }
 }
+function aplicarPrecargaQuery() {
+  const q = route.query
+  const tienePrecarga =
+    q.nuevo !== undefined ||
+    q.nombrePlanta !== undefined ||
+    q.nombreComun !== undefined ||
+    q.urlImagen !== undefined ||
+    q.fotoUrl !== undefined
+  if (!tienePrecarga) return
+
+  const idEst = q.idEstado !== undefined && q.idEstado !== '' ? Number(q.idEstado) || '' : ''
+  abrirNueva({
+    nombrePlanta: String(q.nombrePlanta || q.nombreComun || ''),
+    nombreCientifico: String(q.nombreCientifico || ''),
+    idEstado: idEst,
+    urlImagen: String(q.urlImagen || q.fotoUrl || ''),
+    descripcion: String(q.descripcion || q.notas || ''),
+  })
+
+  // Se limpia la URL sin router.replace: PanelLayout usa :key="fullPath" y un cambio de query
+  // volvería a montar la vista (cerrando el modal recién abierto).
+  const {
+    nuevo,
+    nombrePlanta,
+    nombreComun,
+    nombreCientifico,
+    idEstado,
+    urlImagen,
+    fotoUrl,
+    descripcion,
+    notas,
+    ...resto
+  } = q
+  const limpia = router.resolve({ path: route.path, query: resto, hash: route.hash }).href
+  window.history.replaceState(window.history.state, '', limpia)
+}
+
 onMounted(() => {
   cargar()
-  // Acceso rápido desde el Dashboard: /panel/...?nuevo=1 abre el modal de crear
-  if (route.query.nuevo !== undefined) {
-    abrirNueva()
-    // Se limpia la URL sin router.replace: PanelLayout usa :key="fullPath" y un cambio de query
-    // volvería a montar la vista (cerrando el modal recién abierto).
-    const { nuevo, ...resto } = route.query
-    const limpia = router.resolve({ path: route.path, query: resto, hash: route.hash }).href
-    window.history.replaceState(window.history.state, '', limpia)
-  }
+  aplicarPrecargaQuery()
 })
 
 /* ---------- Miniaturas con error ---------- */
@@ -145,16 +175,18 @@ const form = reactive({ ...VACIA })
 const errores = ref({})
 const errorForm = ref('')
 const guardando = ref(false)
-const imagenFallo = ref(false)
+const subiendoImg = ref(false)
 
-const urlImagenValida = computed(() => /^https?:\/\/\S+$/i.test(form.urlImagen.trim()))
-watch(
-  () => form.urlImagen,
-  () => (imagenFallo.value = false)
-)
+const imagenesForm = computed({
+  get: () => (form.urlImagen ? [form.urlImagen] : []),
+  set: (lista) => {
+    form.urlImagen = Array.isArray(lista) && lista[0] ? lista[0] : ''
+  },
+})
 
-function abrirNueva() {
-  Object.assign(form, VACIA)
+function abrirNueva(precarga = null) {
+  const datos = precarga && typeof precarga === 'object' && !('target' in precarga) ? precarga : {}
+  Object.assign(form, VACIA, datos)
   editandoId.value = null
   errores.value = {}
   errorForm.value = ''
@@ -389,20 +421,15 @@ async function confirmarEliminar() {
         </div>
 
         <div class="grupo-entrada">
-          <label for="urlImagen">URL de Imagen</label>
-          <input
-            id="urlImagen"
-            v-model="form.urlImagen"
-            type="url"
-            maxlength="500"
-            placeholder="https://ejemplo.com/planta.jpg"
-            :class="{ 'borde-error': errorCampo('urlImagen') }"
+          <label>Imagen de la planta</label>
+          <SubirImagenes
+            v-model="imagenesForm"
+            tipo="planta"
+            :maximo="1"
+            :disabled="guardando"
+            @subiendo="subiendoImg = $event"
           />
           <small v-if="errorCampo('urlImagen')" class="msg-error">{{ errorCampo('urlImagen') }}</small>
-          <div v-if="urlImagenValida" class="vista-previa">
-            <img v-if="!imagenFallo" :src="form.urlImagen.trim()" alt="Vista previa de la planta" @error="imagenFallo = true" />
-            <span v-else class="color-gris">No se pudo cargar la imagen. Revisa la URL.</span>
-          </div>
         </div>
 
         <div class="grupo-entrada">
@@ -431,7 +458,7 @@ async function confirmarEliminar() {
 
       <template #footer>
         <button type="button" class="boton-panel gris" :disabled="guardando" @click="cerrarModal">Cancelar</button>
-        <button type="submit" form="form-planta" class="boton-panel" :disabled="guardando">
+        <button type="submit" form="form-planta" class="boton-panel" :disabled="guardando || subiendoImg">
           <template v-if="guardando">Guardando...</template>
           <template v-else>{{ editandoId ? 'Guardar cambios' : 'Agregar planta' }}</template>
         </button>

@@ -407,3 +407,141 @@ Paleta de la medalla (claro / base / oscuro / borde):
 | gris (bloqueada) | #EEF1EF | #BCC5BF | #8A958D | #F4F6F5 |
 
 Color de la categoría Fechas (chips y barra): #B5121B. Iconos nuevos: `corazon` (web lucide Heart / app Icons.favorite_rounded), `nochebuena` (lucide Flower / Icons.filter_vintage_rounded), `jacaranda` (lucide TreeDeciduous / Icons.park_rounded).
+
+---
+
+## 8. Fase noviembre: imágenes, ranking de racha, vistas, municipios y sugerencias
+
+### 8.1 Imágenes subidas desde el dispositivo (Cloudflare R2)
+Ya no se escriben URLs de imagen a mano: web y app suben el archivo y usan la URL que devuelve la API.
+
+| Método | Ruta | Cuerpo | Respuesta |
+|---|---|---|---|
+| POST | `/archivos` (sesión) | multipart, campo `archivo` + campo `tipo` (`blog` \| `planta` \| `noticia` \| `sugerencia`) | `201 { url, clave }` |
+| GET | `/archivos/{**clave}` (público) | - | la imagen (cache 1 año, inmutable) |
+
+* Solo JPG, PNG o WEBP (se valida por los bytes del archivo, no por la extensión), máximo 5 MB. `planta` y `noticia` requieren rol editor/noticias/admin.
+* Se guarda en el bucket R2 `plantamossbuck` con la clave `Plantamoss/{tipo}/{aaaa}/{mm}/{guid}.{ext}`.
+* `url` = `R2__UrlPublica` + `/` + clave si está configurada; si no, `https://{host de la API}/api/archivos/{clave}` (la API sirve el archivo desde R2).
+* Sin credenciales de R2 (desarrollo) se guarda en disco (`PlantamossApi/uploads/`, ignorado en git) con la misma clave.
+* Variables: `R2__AccountId`, `R2__AccessKeyId`, `R2__SecretAccessKey`, `R2__Bucket` (= plantamossbuck), `R2__UrlPublica` (opcional).
+* Los campos `urlImagen*` existentes no cambian: guardan la `url` devuelta.
+
+### 8.2 Racha: niveles, calendario y tabla global (app)
+`RachaDto` agrega: `nivel` (1..8), `nombreNivel`, `diasSiguienteNivel` (int|null), por **total de días**:
+1 Semilla (0), 2 Brote (3), 3 Retoño (7), 4 Plántula (15), 5 Arbusto (30), 6 Árbol joven (60), 7 Árbol fuerte (100), 8 Guardián del bosque (200).
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| GET | `/racha/calendario?dias=90` (máx. 365) | `{ dias: ["yyyy-MM-dd", ...] }` días con visita (hora de México) |
+| GET | `/racha/ranking?tipo=actual\|maxima&limite=20` (máx. 50) | `{ top: [RankingFila], yo: RankingFila\|null, total }` |
+| PUT | `/perfil/ranking` | cuerpo `{ mostrar: bool }` → `{ mostrar }` |
+
+`RankingFila = { posicion, nombre, rachaActual, rachaMaxima, nivel, nombreNivel, esYo }`.
+* `nombre` = primer nombre + inicial del apellido ("Rodrigo J."); nunca el correo.
+* Solo usuarios con `mostrar_en_ranking = true` (por defecto true). `yo` trae tu posición aunque no estés en el top (null si ocultaste tu perfil).
+* Empates: misma racha → gana quien la alcanzó antes.
+* Tabla nueva `visitas_diarias (user_id, dia date, PK(user_id, dia))`; `POST /racha/registrar` también inserta ahí.
+
+### 8.3 Vistas de plantas (web y app)
+| Método | Ruta | Respuesta |
+|---|---|---|
+| POST | `/plantas/{id}/vista` (sesión) | `{ vistas }` (cuenta 1 por usuario por día) |
+| GET | `/plantas/mas-vistas?limite=6` | `PlantaDto[]` ordenadas por vistas |
+
+* `PlantaDto` agrega `vistas` (int). Tabla `vistas_planta (planta_id, user_id, dia, PK(planta_id, user_id, dia))`.
+* Los clientes llaman `/vista` al abrir el detalle (además del evento de insignias).
+
+### 8.4 Municipios (datos estáticos)
+* Archivos en la web: `public/data/municipios/{cve}.json` (cve INEGI del estado 01..32) y `public/data/municipios/indice.json` = `[{ cve, nombre }]` con el nombre del estado igual a `mexico-estados.json`.
+* Cada archivo: `[{ cve: "01001", nombre: "Aguascalientes", d: "M..." }]` en el **mismo sistema de coordenadas** que `mexico-estados.json` (x 0..700, y 0..440), para que encajen dentro del contorno del estado.
+* Se sirven como estáticos: web `/data/municipios/...`; la app los descarga de `https://plantamoss.online/data/municipios/...` y los guarda en caché.
+
+### 8.5 Sugerencias de plantas (para la identificación con foto)
+| Método | Ruta | Cuerpo / Respuesta |
+|---|---|---|
+| POST | `/sugerencias` (sesión) | `{ nombreComun, nombreCientifico, fotoUrl, idEstado?, notas? }` → `201 SugerenciaDto` |
+| GET | `/sugerencias/mias` | `SugerenciaDto[]` |
+| GET | `/admin/sugerencias?estado=pendiente` (editor/admin) | `SugerenciaDto[]` |
+| PUT | `/admin/sugerencias/{id}` (editor/admin) | `{ accion: "aprobar" \| "rechazar", motivo? }` → `SugerenciaDto` |
+
+`SugerenciaDto = { id, nombreComun, nombreCientifico, fotoUrl, idEstado, nombreEstado, notas, estado (pendiente|aprobada|rechazada), motivo, autor, creadaEn, revisadaEn }`. Aprobar no crea la planta sola: el panel abre "Nueva planta" con esos datos.
+
+**Notas de implementación (API):**
+* En Development, la URL de `/archivos` sin `R2__UrlPublica` usa el esquema de la petición (`http://localhost:5080/...`).
+* `rachas.racha_maxima_en` (timestamptz) guarda cuándo se alcanzó la racha máxima, para desempatar el ranking `maxima`. Empates en `actual`: gana `actualizado_en` más antiguo.
+* Solo entran al ranking usuarios con `mostrar_en_ranking` y al menos un día registrado; `yo` es null si ocultaste tu perfil o nunca registraste un día.
+* `/plantas/mas-vistas` incluye plantas sin vistas (desempate por nombre) para que nunca salga vacío.
+* Límites: subidas 30 cada 10 min por usuario; sugerencias 10 por hora.
+
+---
+
+## 9. Inteligencia artificial (Gemini + Pl@ntNet)
+
+Las claves viven solo en el servidor (`GEMINI_API_KEY`, `PLANTNET_API_KEY`); web y app nunca hablan con Gemini ni Pl@ntNet directo. Todo requiere sesión. Si se agota un límite diario → `429 { message }` en lenguaje simple.
+
+| Método | Ruta | Cuerpo | Respuesta | Límite por usuario |
+|---|---|---|---|---|
+| POST | `/ia/chat` | `{ mensajes: [{ rol: "usuario"\|"asistente", texto }] }` (máx. 20 mensajes, texto ≤ 2000) | `{ respuesta, plantas: [{ idPlanta, nombre }] }` | 40 al día |
+| POST | `/ia/identificar` | multipart `archivo` (JPG/PNG/WEBP ≤ 5 MB) | `{ fotoUrl, candidatos: [Candidato] }` | 20 al día |
+| GET | `/ia/lugares?lat=&lon=&radioKm=25` | - | `{ lugares: [Lugar], generadoEn }` | 20 al día |
+| GET | `/ia/limites` | - | `{ chat, identificar, lugares }` cada uno `{ usados, total }` | - |
+
+* **Chat:** modelo `gemini-3.8-flash` (configurable con `GEMINI_MODEL`; `gemini-2.5-flash` ya no está disponible para claves nuevas). Asistente "LalaWebsite" de Plantamoss: responde en español simple, solo sobre plantas, jardinería, ecología y naturaleza de México; si le preguntan otra cosa lo dice amablemente. Usa function calling contra nuestra BD (buscar plantas por nombre, plantas de un estado, detalle de una planta) para no inventar; `plantas` trae las del catálogo que mencionó para que el cliente las enlace.
+* **Identificar:** se guarda la foto en R2 (`tipo=sugerencia`) y se manda a Pl@ntNet (`/v2/identify/all`, `lang=es`, `organs=auto`). `Candidato = { nombreCientifico, nombreComun, confianza (0..1), idPlanta | null }` (top 3; `idPlanta` si coincide con el catálogo por nombre científico, comparando género + especie sin autor). Si Pl@ntNet falla o no reconoce nada, se pregunta a Gemini con la imagen. El cliente usa `fotoUrl` para `POST /sugerencias` (sección 8.5) si la planta no está en el catálogo.
+* **Lugares:** Gemini con búsqueda de Google (grounding) busca viveros, jardines botánicos, áreas naturales y campañas de reforestación o ferias de plantas cercanas. Las coordenadas se redondean a 2 decimales (~1 km) antes de enviarse y no se guardan; caché de 6 h por coordenada redondeada. `Lugar = { nombre, tipo ("vivero"|"jardin_botanico"|"area_natural"|"campana"|"otro"), descripcion, direccion, distanciaKm | null, url }` (`url` abre Google Maps con la búsqueda del lugar).
+* Registro en bitácora sin guardar el contenido de los mensajes ni las coordenadas.
+
+### 9.1 Eventos por municipio (mapa)
+| Método | Ruta | Respuesta | Límite |
+|---|---|---|---|
+| GET | `/ia/eventos?estado=&municipio=` (sesión) | `{ municipio, estado, eventos: [Evento], generadoEn }` | 30 al día por usuario (comparte `/ia/limites` como `eventos`) |
+
+`Evento = { titulo, tipo ("reforestacion"|"feria"|"taller"|"jornada"|"noticia"|"otro"), fecha ("yyyy-MM-dd" | null), lugar | null, descripcion, fuente (nombre del sitio), url }`.
+* Gemini con búsqueda de Google (grounding) busca eventos y noticias ambientales o de plantas **recientes o próximos** (últimos 60 días y siguientes 90) de ese municipio. Solo se devuelven eventos cuyo `url` venga de las fuentes del grounding (nada inventado); máximo 8, ordenados por fecha (próximos primero).
+* Caché 12 h por estado+municipio (un acierto de caché no gasta límite). `estado` y `municipio` se validan contra `public/data/municipios` (nombres) o al menos longitud ≤ 80 y sin caracteres de control.
+* Si no hay nada: `eventos: []` y el cliente muestra "No encontramos eventos recientes en este municipio".
+
+### 9.2 Eventos desde el chat de LalaWebsite
+* `POST /ia/chat` acepta además `ubicacion: { lat, lon }` (opcional; el cliente la manda redondeada a 2 decimales solo si el usuario dio permiso). La API no la guarda ni la registra.
+* El chat tiene una función nueva `buscar_eventos(lugar)`: Lala la usa cuando le preguntan por eventos, ferias, talleres, reforestaciones o campañas de plantas/naturaleza. `lugar` es la ciudad/municipio y estado que diga el usuario; si dice "cerca de mí" y hay `ubicacion`, la API la convierte a "municipio, estado" (geocodificación inversa con OpenStreetMap Nominatim, caché por coordenada redondeada) y si no hay ubicación Lala pide la ciudad.
+* Reutiliza la búsqueda con grounding de 9.1 (solo eventos con fuente real; incluye eventos públicos de Facebook que estén indexados en Google) y la misma caché de 12 h. Cuenta para el límite `eventos` si no está en caché.
+* La respuesta de chat agrega `eventos: [Evento]` (mismo formato de 9.1, puede venir vacío) para que el cliente los muestre como tarjetas con "Ver fuente" debajo del mensaje.
+* Clientes: botón "Usar mi ubicación" en el chat (pide permiso la primera vez; web con navigator.geolocation, app con geolocator) y se manda `ubicacion` en los mensajes siguientes.
+
+### 9.3 Imágenes de lugares y "Cerca de ti" en Inicio (web)
+* `Lugar` agrega `imagenUrl` (string | null) e `imagenCredito` (string | null). La API la busca en Wikipedia en español (API de MediaWiki: búsqueda por "nombre + ciudad", `prop=pageimages`, miniatura ~480 px) y solo la acepta si el título de la página se parece al nombre del lugar (comparación sin acentos, por palabras clave). `imagenCredito` = "Wikipedia" (o el autor si viene). Caché 7 días por nombre normalizado. Sin clave de API; User-Agent genérico de la app.
+* Si `imagenUrl` es null, los clientes muestran una ilustración por `tipo` (archivos propios: web `public/img/lugares/{tipo}.svg`, app `assets/img/lugares/{tipo}.svg` o dibujada en código), no solo el icono.
+* Web: en Inicio, sección "Lugares cerca de ti": al entrar pide `navigator.geolocation` (una vez por sesión); con permiso llama `GET /ia/lugares` (coordenadas redondeadas a 2 decimales) y muestra tarjetas con imagen, nombre, tipo, distancia y "Abrir en Maps". Si la niega, la sección muestra un botón "Activar ubicación". La consulta usa la caché de 6 h de la API, así que entrar varias veces no gasta límite de más.
+
+### 9.4 Búsqueda de lugares: espacios públicos y verdes
+* `Lugar.tipo` admite además `"parque"` (parques públicos, plazas arboladas, bosques urbanos, unidades deportivas con áreas verdes, camellones/andadores verdes, miradores) y `"huerto"` (huertos y jardines comunitarios o urbanos). Quedan: `vivero`, `jardin_botanico`, `area_natural`, `parque`, `huerto`, `campana`, `otro`.
+* La búsqueda prioriza espacios públicos y de acceso libre (parques, bosques urbanos, áreas naturales protegidas, senderos, jardines botánicos, huertos comunitarios, viveros municipales o forestales) y después viveros comerciales y campañas; pide de 8 a 12 lugares variados (no todos del mismo tipo) y evita negocios que no sean de plantas.
+* Ilustraciones por tipo también para `parque` y `huerto` (`public/img/lugares/parque.svg`, `huerto.svg`).
+
+---
+
+## 10. Fase Argon 2: Noticias recomendadas por ubicación (IA) y ampliación de catálogo
+
+### 10.1 Noticias recomendadas según la ubicación (`GET /ia/noticias`)
+El inicio de la web y de la app móvil reemplaza las noticias fijas por **"Noticias cerca de ti"**, generadas y verificadas con Gemini (`gemini-3.8-flash`) y `google_search` grounding en dos pasos. Las noticias manuales del panel de editor (rol `"noticias"`, endpoints `/noticias/*` y `/admin/noticias/*`) se mantienen en su sección de administración sin que el inicio dependa de ellas.
+
+| Método | Ruta | Parámetros query | Respuesta | Límite por usuario |
+|---|---|---|---|---|
+| GET | `/ia/noticias` (sesión, rate limit `"ia"`) | `lat` (double, opcional), `lon` (double, opcional) | `{ municipio: string\|null, estado: string\|null, noticias: [NoticiaIaDto], generadoEn }` | 30 al día (`noticias` en `uso_ia` y `GET /ia/limites`) |
+
+`NoticiaIaDto = { titulo, resumen, fuente, url, fecha ("yyyy-MM-dd" | null), ambito ("local" | "estatal" | "nacional") }`.
+
+* **Ubicación opcional y geocodificación inversa:**
+  * Si se envían `lat` y `lon`, ambos deben estar dentro del rango de México (`lat` entre `14` y `33`, `lon` entre `-119` y `-86`; si viene solo uno de los dos o fuera de rango → `422 { message, errors }`).
+  * Las coordenadas se redondean a 2 decimales (~1 km) y se convierten en `municipio` y `estado` mediante `GeocodificacionService` (OpenStreetMap Nominatim con caché de 7 días).
+  * Si no se envían `lat`/`lon` (el usuario no dio permiso de ubicación) o Nominatim no devuelve municipio/estado, se buscan noticias nacionales de México (`municipio: null`, `estado: null`).
+* **Búsqueda en dos pasos con `google_search` grounding:**
+  * **Paso 1:** consulta en lenguaje natural con la herramienta `google_search` sobre noticias recientes (últimos 30 días) de plantas, naturaleza, medio ambiente, jardines, reforestación, áreas verdes y clima en el municipio/estado del usuario (completando con noticias de México si hay pocas locales/estatales), o de México en general si no hay ubicación.
+  * **Paso 2:** conversión de la respuesta a JSON estricto con `responseSchema` (`titulo`, `resumen` de máx. 2 frases, `ambito`, `fecha`, `fuente` como índice del grounding y `cita`).
+  * **Verificación (`RespuestasIa.LimpiarNoticias`):** solo se aceptan noticias respaldadas por `groundingSupports`/`groundingChunks`, con `url` real (`http`/`https` tomada directamente del grounding), que sean de México y cuya `fecha` (si viene) esté dentro de los últimos 60 días. Se devuelven hasta 10 noticias (`MaxNoticias = 10`).
+* **Caché y límites diarios:**
+  * Caché en memoria de **6 horas** por municipio (`ia:noticias:{estado}:{municipio}` normalizados sin acentos) o `ia:noticias:nacional` (30 minutos si la lista vino vacía). Un acierto de caché no consume del límite diario.
+  * Límite diario en `uso_ia`: tipo `"noticias"` = **30** por usuario por día (hora de México).
+  * `GET /ia/limites` devuelve `{ chat, identificar, lugares, eventos, noticias }`, cada uno con `{ usados, total }`.
+  * Bitácora de auditoría: acción `"ia_noticias"` con el conteo de resultados y si provino de caché (sin registrar coordenadas ni municipio).

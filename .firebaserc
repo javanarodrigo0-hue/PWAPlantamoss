@@ -1,0 +1,18 @@
+{
+  "projects": {
+    "default": "project-892cb17e-f7fc-4de6-b91"
+  },
+  "targets": {
+    "project-892cb17e-f7fc-4de6-b91": {
+      "hosting": {
+        "api": [
+          "plantamoss-api"
+        ],
+        "web": [
+          "project-892cb17e-f7fc-4de6-b91"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

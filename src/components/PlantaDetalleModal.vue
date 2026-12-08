@@ -13,15 +13,17 @@ const emit = defineEmits(['close'])
 
 const clima = computed(() => etiquetaClima(props.planta?.tipoClima))
 const luz = computed(() => etiquetaLuz(props.planta?.luzSol))
+const vistas = computed(() => Number(props.planta?.vistas ?? 0))
 </script>
 
 <template>
   <BaseModal :show="show && !!planta" :title="planta?.nombrePlanta || ''" size="lg" @close="emit('close')">
     <div v-if="planta" class="detalle-planta">
-      <PlantaImagen class="detalle-imagen" :src="planta.urlImagen" :alt="planta.nombrePlanta" />
+      <PlantaImagen class="detalle-imagen" :src="planta.urlImagen" :alt="planta.nombrePlanta" :ancho="960" />
       <div class="detalle-info">
         <p v-if="planta.nombreCientifico" class="detalle-cientifico"><em>{{ planta.nombreCientifico }}</em></p>
         <div class="chips detalle-chips">
+          <span class="chip chip-vistas"><Icono nombre="ver" :tamano="14" /> {{ vistas }} vistas</span>
           <span v-if="planta.nombreEstado" class="chip chip-estado"><Icono nombre="ubicacion" :tamano="14" /> {{ planta.nombreEstado }}</span>
           <span v-if="clima" class="chip chip-clima"><Icono :nombre="clima.icono" :tamano="14" /> {{ clima.etiqueta }}</span>
           <span v-if="luz" class="chip chip-luz"><Icono :nombre="luz.icono" :tamano="14" /> {{ luz.etiqueta }}</span>

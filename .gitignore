@@ -18,3 +18,5 @@ reportes/
 backlogs/
 backlogs$f
 .claude/
+.cache/
+tmp/

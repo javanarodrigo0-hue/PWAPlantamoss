@@ -1,22 +1,32 @@
 <script setup>
 import Icono from '@/components/Icono.vue'
 import { ref, computed, watch } from 'vue'
-import { urlSegura } from '@/utils/plantas'
+import { urlSegura, miniatura } from '@/utils/plantas'
 
 const props = defineProps({
   src: { type: String, default: '' },
   alt: { type: String, default: '' },
   icono: { type: String, default: 'brote' },
-  texto: { type: String, default: '' }
+  texto: { type: String, default: '' },
+  // Ancho en px que se pide al servidor de imágenes (tarjetas: 330, filas chicas: 120, detalle: 960)
+  ancho: { type: Number, default: 330 }
 })
 
 const rota = ref(false)
 const cargada = ref(false)
-const url = computed(() => urlSegura(props.src))
+// Si la miniatura falla se intenta una vez con la imagen original
+const usarOriginal = ref(false)
+const url = computed(() => (usarOriginal.value ? urlSegura(props.src) : miniatura(props.src, props.ancho)))
+
+function alFallar() {
+  if (!usarOriginal.value && url.value !== urlSegura(props.src)) usarOriginal.value = true
+  else rota.value = true
+}
 
 watch(() => props.src, () => {
   rota.value = false
   cargada.value = false
+  usarOriginal.value = false
 })
 </script>
 
@@ -27,9 +37,11 @@ watch(() => props.src, () => {
       :src="url"
       :alt="alt"
       loading="lazy"
+      decoding="async"
+      referrerpolicy="no-referrer"
       :class="{ cargada }"
       @load="cargada = true"
-      @error="rota = true"
+      @error="alFallar"
     />
     <div v-else class="planta-imagen-placeholder" role="img" :aria-label="alt || 'Imagen no disponible'">
       <span class="planta-imagen-icono" aria-hidden="true"><Icono :nombre="icono" class="icono-em" /></span>

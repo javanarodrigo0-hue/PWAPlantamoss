@@ -1,20 +1,26 @@
 <script setup>
 import Icono from '@/components/Icono.vue'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { mensajeError } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
+import { useUbicacionStore } from '@/stores/ubicacion'
 import BaseModal from '@/components/BaseModal.vue'
 import BannerInicio from '@/components/home/BannerInicio.vue'
 import AccesosRapidos from '@/components/home/AccesosRapidos.vue'
 import ClimaCiudadesModal from '@/components/home/ClimaCiudadesModal.vue'
+import LugaresCercanos from '@/components/home/LugaresCercanos.vue'
 import { useToast } from '@/composables/useToast'
 import PlantaImagen from '@/components/PlantaImagen.vue'
+import PlantaDetalleModal from '@/components/PlantaDetalleModal.vue'
 import { iconoClima, urlSegura, formatearFecha } from '@/utils/plantas'
+import { useInsigniasStore } from '@/stores/insignias'
 
 const auth = useAuthStore()
+const ubicacion = useUbicacionStore()
 const route = useRoute()
 const router = useRouter()
+const insignias = useInsigniasStore()
 
 /* ---------- Alerta de permisos ---------- */
 const sinPermiso = computed(() => route.query.error === 'sin_permiso')
@@ -81,23 +87,123 @@ const destacadas = [
 ]
 const plantaModal = ref(null)
 
-/* ---------- Noticias ---------- */
+/* ---------- Plantas más vistas ---------- */
+const masVistas = ref([])
+const cargandoMasVistas = ref(true)
+const errorMasVistas = ref('')
+const plantaDetalle = ref(null)
+
+async function cargarMasVistas() {
+  cargandoMasVistas.value = true
+  errorMasVistas.value = ''
+  try {
+    const { data } = await api.get('/plantas/mas-vistas', { params: { limite: 6 } })
+    masVistas.value = Array.isArray(data) ? data : []
+  } catch (err) {
+    errorMasVistas.value = mensajeError(err, 'No se pudieron cargar las plantas más vistas.')
+  } finally {
+    cargandoMasVistas.value = false
+  }
+}
+
+function abrirPlantaMasVista(p) {
+  plantaDetalle.value = p
+  insignias.evento('VER_PLANTA', p.idPlanta)
+  api
+    .post(`/plantas/${p.idPlanta}/vista`)
+    .then(({ data }) => {
+      if (data && typeof data.vistas === 'number') {
+        p.vistas = data.vistas
+        if (plantaDetalle.value && plantaDetalle.value.idPlanta === p.idPlanta) {
+          plantaDetalle.value = { ...plantaDetalle.value, vistas: data.vistas }
+        }
+      }
+    })
+    .catch(() => {})
+}
+
+/* ---------- Noticias cerca de ti (IA) ---------- */
 const noticias = ref([])
+const noticiasUbicacion = ref('')
 const cargandoNoticias = ref(true)
 const errorNoticias = ref('')
+let peticionNoticias = 0
+
+function etiquetaAmbito(ambito) {
+  const a = String(ambito || '').toLowerCase()
+  if (a === 'local') return 'Local'
+  if (a === 'estatal') return 'Estatal'
+  return 'Nacional'
+}
+
+function claseAmbito(ambito) {
+  const a = String(ambito || '').toLowerCase()
+  if (a === 'local') return 'badge-local'
+  if (a === 'estatal') return 'badge-estatal'
+  return 'badge-nacional'
+}
+
+function limpiarNoticias(lista) {
+  if (!Array.isArray(lista)) return []
+  return lista
+    .filter((n) => n && typeof n === 'object' && String(n.titulo || '').trim() && urlSegura(n.url))
+    .map((n) => ({
+      titulo: String(n.titulo || '').trim(),
+      resumen: String(n.resumen || '').trim(),
+      fuente: String(n.fuente || '').trim() || 'Fuente web',
+      url: urlSegura(n.url),
+      fecha: n.fecha ? String(n.fecha).trim() : null,
+      ambito: ['local', 'estatal', 'nacional'].includes(String(n.ambito || '').toLowerCase())
+        ? String(n.ambito).toLowerCase()
+        : 'nacional'
+    }))
+}
+
+async function obtenerCoordsNoticias() {
+  if (ubicacion.coords) return ubicacion.coords
+  if (ubicacion.estado === 'sin_pedir' || ubicacion.estado === 'concedida' || ubicacion.estado === 'pidiendo') {
+    return await ubicacion.obtener()
+  }
+  return null
+}
 
 async function cargarNoticias() {
+  const id = ++peticionNoticias
   cargandoNoticias.value = true
   errorNoticias.value = ''
   try {
-    const { data } = await api.get('/noticias/recientes')
-    noticias.value = Array.isArray(data) ? data : []
+    const coords = await obtenerCoordsNoticias()
+    const params =
+      coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon)
+        ? {
+            lat: Number(Number(coords.lat).toFixed(2)),
+            lon: Number(Number(coords.lon).toFixed(2))
+          }
+        : undefined
+    const { data } = await api.get('/ia/noticias', { params, timeout: 60000 })
+    if (id !== peticionNoticias) return
+    noticias.value = limpiarNoticias(data?.noticias)
+    const mun = String(data?.municipio || '').trim()
+    const est = String(data?.estado || '').trim()
+    noticiasUbicacion.value = mun && est ? `${mun}, ${est}` : est || 'México'
   } catch (err) {
+    if (id !== peticionNoticias) return
     errorNoticias.value = mensajeError(err, 'No se pudieron cargar las noticias.')
   } finally {
-    cargandoNoticias.value = false
+    if (id === peticionNoticias) cargandoNoticias.value = false
   }
 }
+
+// Si el usuario activa la ubicación después (por ejemplo en "Lugares cerca de ti" o en el chat), actualiza las noticias con su ubicación.
+watch(
+  () => ubicacion.coords,
+  (c, prev) => {
+    if (c && (!prev || prev.lat !== c.lat || prev.lon !== c.lon)) {
+      cargarNoticias()
+    }
+  }
+)
+
 function extracto(texto, max = 150) {
   const t = String(texto || '')
   return t.length > max ? t.slice(0, max).trimEnd() + '...' : t
@@ -186,6 +292,7 @@ function reproducir(id) {
 }
 
 onMounted(() => {
+  cargarMasVistas()
   cargarNoticias()
   cargarClima()
   cargarVideos()
@@ -279,14 +386,58 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- Noticias -->
+      <!-- Más vistas -->
       <section class="tarjeta-inicio">
-        <h2 class="titulo-tarjeta"><Icono nombre="noticia" :tamano="18" /> Noticias recientes</h2>
+        <h2 class="titulo-tarjeta"><Icono nombre="ver" :tamano="18" /> Más vistas</h2>
 
-        <div v-if="cargandoNoticias" class="grid-tarjetas">
-          <div v-for="n in 3" :key="n" class="item">
+        <div v-if="cargandoMasVistas" class="grid-tarjetas grid-mas-vistas">
+          <div v-for="n in 6" :key="n" class="item item-igual">
             <div class="skeleton skeleton-img"></div>
             <div class="item-cuerpo">
+              <div class="skeleton skeleton-linea corta"></div>
+              <div class="skeleton skeleton-linea ancha"></div>
+              <div class="skeleton skeleton-linea"></div>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="errorMasVistas" class="estado">
+          <p>{{ errorMasVistas }}</p>
+          <button type="button" class="boton-borde" @click="cargarMasVistas">Reintentar</button>
+        </div>
+
+        <div v-else-if="masVistas.length" class="grid-tarjetas grid-mas-vistas">
+          <article v-for="p in masVistas" :key="p.idPlanta" class="item item-igual">
+            <PlantaImagen :src="p.urlImagen" :alt="p.nombrePlanta" />
+            <div class="item-cuerpo">
+              <span class="badge"><Icono nombre="ver" :tamano="12" /> {{ p.vistas ?? 0 }} vistas</span>
+              <h3 class="item-titulo">{{ p.nombrePlanta }}</h3>
+              <p v-if="p.nombreCientifico" class="item-cientifico"><em>{{ p.nombreCientifico }}</em></p>
+              <p class="item-texto">{{ extracto(p.descripcion || p.nombreEstado || 'Flora mexicana', 110) }}</p>
+              <button type="button" class="boton-accion" @click="abrirPlantaMasVista(p)">Ver planta</button>
+            </div>
+          </article>
+        </div>
+
+        <div v-else class="estado"><p>Aún no hay plantas registradas.</p></div>
+      </section>
+
+      <!-- Lugares cerca de ti -->
+      <LugaresCercanos />
+
+      <!-- Noticias cerca de ti -->
+      <section class="tarjeta-inicio" aria-labelledby="titulo-noticias-ia">
+        <div class="noticias-cabecera">
+          <h2 id="titulo-noticias-ia" class="titulo-tarjeta"><Icono nombre="noticia" :tamano="18" /> Noticias cerca de ti</h2>
+          <span v-if="!cargandoNoticias && !errorNoticias && noticiasUbicacion" class="badge-ubicacion-noticias">
+            <Icono :nombre="noticiasUbicacion === 'México' ? 'tierra' : 'ubicacion'" :tamano="13" /> {{ noticiasUbicacion }}
+          </span>
+        </div>
+
+        <div v-if="cargandoNoticias" class="grid-tarjetas" aria-busy="true">
+          <div v-for="n in 3" :key="n" class="item noticia-ia-card">
+            <div class="item-cuerpo">
+              <div class="skeleton skeleton-linea corta"></div>
               <div class="skeleton skeleton-linea ancha"></div>
               <div class="skeleton skeleton-linea"></div>
               <div class="skeleton skeleton-linea corta"></div>
@@ -294,31 +445,39 @@ onMounted(() => {
           </div>
         </div>
 
-        <div v-else-if="errorNoticias" class="estado">
+        <div v-else-if="errorNoticias" class="estado" role="alert">
           <p>{{ errorNoticias }}</p>
           <button type="button" class="boton-borde" @click="cargarNoticias">Reintentar</button>
         </div>
 
         <div v-else-if="noticias.length" class="grid-tarjetas">
-          <article v-for="n in noticias" :key="n.idNoticia" class="item">
-            <PlantaImagen :src="n.urlImagen" :alt="n.titulo" icono="brote" texto="Planta" />
+          <article v-for="(n, idx) in noticias" :key="`${n.url}-${idx}`" class="item noticia-ia-card">
             <div class="item-cuerpo">
-              <span v-if="n.destacada" class="badge"><Icono nombre="estrella" :tamano="12" /> Destacada</span>
+              <div class="noticia-ia-meta">
+                <span class="badge" :class="claseAmbito(n.ambito)">
+                  <Icono :nombre="n.ambito === 'local' ? 'ubicacion' : n.ambito === 'estatal' ? 'mapa' : 'tierra'" :tamano="12" />
+                  {{ etiquetaAmbito(n.ambito) }}
+                </span>
+                <span class="noticia-ia-fuente">{{ n.fuente }}</span>
+                <small v-if="n.fecha" class="noticia-ia-fecha">· {{ formatearFecha(n.fecha, { year: 'numeric', month: 'short', day: 'numeric' }) }}</small>
+              </div>
               <h3 class="item-titulo">{{ n.titulo }}</h3>
-              <small v-if="n.fechaPublicacion" class="item-fecha">{{ formatearFecha(n.fechaPublicacion) }}</small>
-              <p class="item-texto">{{ extracto(n.contenido) }}</p>
+              <p class="item-texto">{{ n.resumen }}</p>
               <a
-                v-if="urlSegura(n.urlExterna)"
-                :href="urlSegura(n.urlExterna)"
+                v-if="n.url"
+                :href="n.url"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="boton-accion"
-              >Leer noticia <Icono nombre="enlace" :tamano="14" /></a>
+              >Leer nota <Icono nombre="externo" :tamano="14" /></a>
             </div>
           </article>
         </div>
 
-        <div v-else class="estado"><p>Aún no hay noticias.</p></div>
+        <div v-else class="estado">
+          <p>No encontramos noticias recientes en este momento.</p>
+          <button type="button" class="boton-borde" @click="cargarNoticias">Reintentar</button>
+        </div>
       </section>
 
       <!-- Videos -->
@@ -386,6 +545,8 @@ onMounted(() => {
         <button type="button" class="boton-natural boton-modal" @click="plantaModal = null">Entendido</button>
       </template>
     </BaseModal>
+
+    <PlantaDetalleModal :show="!!plantaDetalle" :planta="plantaDetalle" @close="plantaDetalle = null" />
   </div>
 </template>
 
@@ -457,6 +618,17 @@ onMounted(() => {
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 16px;
 }
+.grid-mas-vistas {
+  align-items: stretch;
+}
+.item-igual {
+  height: 100%;
+}
+.item-cientifico {
+  margin: -2px 0 6px;
+  font-size: 0.84rem;
+  color: #66736a;
+}
 .item {
   display: flex;
   flex-direction: column;
@@ -484,6 +656,59 @@ onMounted(() => {
   padding: 3px 9px;
   border-radius: 999px;
   margin-bottom: 8px;
+}
+.noticias-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.noticias-cabecera .titulo-tarjeta {
+  margin-bottom: 0;
+}
+.badge-ubicacion-noticias {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #f1f4f2;
+  color: #1d2b22;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.noticia-ia-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.noticia-ia-meta .badge {
+  margin-bottom: 0;
+}
+.badge-local {
+  background: #e8f5e9;
+  color: #2b5e3f;
+}
+.badge-estatal {
+  background: #eaf2f8;
+  color: #1f618d;
+}
+.badge-nacional {
+  background: #f1f4f2;
+  color: #1d2b22;
+}
+.noticia-ia-fuente {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #2b5e3f;
+}
+.noticia-ia-fecha {
+  color: #66736a;
+  font-size: 0.78rem;
 }
 .boton-accion {
   align-self: flex-start;

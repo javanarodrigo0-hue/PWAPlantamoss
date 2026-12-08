@@ -19,6 +19,7 @@ export const NAVEGACION = [
     titulo: 'Contenido',
     items: [
       { id: 'plantas', label: 'Plantas', to: '/panel/plantas', icon: 'leaf', permiso: (a) => a.isEditor },
+      { id: 'sugerencias', label: 'Sugerencias', to: '/panel/sugerencias', icon: 'inbox', permiso: (a) => a.isEditor },
       { id: 'noticias', label: 'Noticias', to: '/panel/noticias', icon: 'news', permiso: (a) => a.isNoticias },
       { id: 'blogs', label: 'Blogs', to: '/panel/blogs', icon: 'blog', permiso: (a) => a.isNoticias }
     ]

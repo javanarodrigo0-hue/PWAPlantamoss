@@ -13,7 +13,9 @@ import {
   Newspaper, Clapperboard, Star, CalendarDays, PenLine, Pencil, Trash2, BookOpen, Library,
   FileText, Image, ImageOff, House, Compass, Scale, Eye, Pause, Play, Link, TriangleAlert,
   Lightbulb, Sparkles, Earth, Flower2, SearchX, Plus, ChevronRight, ChevronLeft, Bookmark, Map as MapIcon, ChevronUp, ChevronDown,
-  Lock, Heart, Flower, TreeDeciduous
+  Lock, Heart, Flower, TreeDeciduous, Upload,
+  MessageCircle, MessageCirclePlus, SendHorizontal, RotateCcw,
+  Mountain, Trees, Carrot, Shovel, LocateFixed, ExternalLink
 } from 'lucide-vue-next'
 
 const ICONOS = {
@@ -33,11 +35,15 @@ const ICONOS = {
   inicio: House, brujula: Compass, legal: Scale, ver: Eye, pausa: Pause, play: Play,
   enlace: Link, idea: Lightbulb, destello: Sparkles,
   agregar: Plus, chevronDerecha: ChevronRight, chevronIzquierda: ChevronLeft,
-  marcador: Bookmark, mapa: MapIcon, subir: ChevronUp, bajar: ChevronDown,
+  marcador: Bookmark, mapa: MapIcon, subir: ChevronUp, bajar: ChevronDown, cargar: Upload,
   // Insignias
   candado: Lock,
   // Insignias de racha y fechas
-  corazon: Heart, nochebuena: Flower, jacaranda: TreeDeciduous
+  corazon: Heart, nochebuena: Flower, jacaranda: TreeDeciduous,
+  // Chat con Lala
+  chat: MessageCircle, chatNuevo: MessageCirclePlus, enviar: SendHorizontal, reintentar: RotateCcw,
+  // Lugares cerca de ti
+  montana: Mountain, arboles: Trees, huerto: Carrot, pala: Shovel, localizar: LocateFixed, externo: ExternalLink
 }
 
 const props = defineProps({

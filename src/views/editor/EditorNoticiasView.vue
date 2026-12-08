@@ -1,5 +1,6 @@
 <script setup>
 import Icono from '@/components/Icono.vue'
+import SubirImagenes from '@/components/SubirImagenes.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { mensajeError } from '@/services/api'
@@ -122,13 +123,14 @@ const form = reactive({ ...VACIA })
 const errores = ref({})
 const errorForm = ref('')
 const guardando = ref(false)
-const imagenFallo = ref(false)
+const subiendoImg = ref(false)
 
-const urlImagenValida = computed(() => /^https?:\/\/\S+$/i.test(form.urlImagen.trim()))
-watch(
-  () => form.urlImagen,
-  () => (imagenFallo.value = false)
-)
+const imagenesForm = computed({
+  get: () => (form.urlImagen ? [form.urlImagen] : []),
+  set: (lista) => {
+    form.urlImagen = Array.isArray(lista) && lista[0] ? lista[0] : ''
+  },
+})
 
 function abrirNueva() {
   Object.assign(form, VACIA)
@@ -328,20 +330,15 @@ async function confirmarEliminar() {
         </div>
 
         <div class="grupo-entrada">
-          <label for="url_imagen">URL de imagen (opcional)</label>
-          <input
-            id="url_imagen"
-            v-model="form.urlImagen"
-            type="url"
-            maxlength="500"
-            placeholder="https://ejemplo.com/imagen.jpg"
-            :class="{ 'borde-error': errorCampo('urlImagen') }"
+          <label>Imagen (opcional)</label>
+          <SubirImagenes
+            v-model="imagenesForm"
+            tipo="noticia"
+            :maximo="1"
+            :disabled="guardando"
+            @subiendo="subiendoImg = $event"
           />
           <small v-if="errorCampo('urlImagen')" class="msg-error">{{ errorCampo('urlImagen') }}</small>
-          <div v-if="urlImagenValida" class="vista-previa">
-            <img v-if="!imagenFallo" :src="form.urlImagen.trim()" alt="Vista previa de la imagen" @error="imagenFallo = true" />
-            <span v-else class="color-gris">No se pudo cargar la imagen. Revisa la URL.</span>
-          </div>
         </div>
 
         <div class="grupo-entrada">
@@ -365,7 +362,7 @@ async function confirmarEliminar() {
 
       <template #footer>
         <button type="button" class="boton-panel gris" :disabled="guardando" @click="cerrarModal">Cancelar</button>
-        <button type="submit" form="form-noticia" class="boton-panel" :disabled="guardando">
+        <button type="submit" form="form-noticia" class="boton-panel" :disabled="guardando || subiendoImg">
           <template v-if="guardando">Guardando...</template>
           <template v-else>{{ editandoId ? 'Guardar cambios' : 'Publicar' }}</template>
         </button>

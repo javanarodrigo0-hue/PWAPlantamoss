@@ -1,5 +1,6 @@
 <script setup>
 import Icono from '@/components/Icono.vue'
+import SubirImagenes from '@/components/SubirImagenes.vue'
 import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import api, { mensajeError } from '@/services/api'
@@ -18,15 +19,14 @@ const insignias = useInsigniasStore()
 
 const MAX_TITULO = 255
 const MIN_CONTENIDO = 20
-const MAX_EXTRAS = 4
+const MAX_IMAGENES = 5
 
 const id = computed(() => route.params.id || null)
 const esEdicion = computed(() => !!id.value)
 
 const form = reactive({
   titulo: '',
-  urlImagen: '',
-  extras: [], // hasta 4 URLs -> urlImagen2..5
+  imagenes: [], // hasta 5 URLs -> urlImagen y urlImagen2..5
   contenido: '',
   contenido2: '',
   contenido3: '',
@@ -37,6 +37,7 @@ const fechaOriginal = ref(null)
 
 const cargando = ref(false)
 const guardando = ref(false)
+const subiendoImg = ref(false)
 const error = ref('')
 const errores = ref({})
 const imagenesRotas = ref({})
@@ -48,10 +49,8 @@ const volverA = computed(() => {
   return typeof v === 'string' && v.startsWith('/') && !v.startsWith('//') ? v : '/blog'
 })
 
-const esUrl = (v) => /^https?:\/\/\S+$/i.test((v || '').trim())
-
 function reiniciar() {
-  Object.assign(form, { titulo: '', urlImagen: '', extras: [], contenido: '', contenido2: '', contenido3: '' })
+  Object.assign(form, { titulo: '', imagenes: [], contenido: '', contenido2: '', contenido3: '' })
   parrafos.value = 1
   autor.value = auth.user?.name || ''
   fechaOriginal.value = null
@@ -74,8 +73,7 @@ async function cargarBlog() {
     }
     Object.assign(form, {
       titulo: b.titulo || '',
-      urlImagen: b.urlImagen || '',
-      extras: [b.urlImagen2, b.urlImagen3, b.urlImagen4, b.urlImagen5].filter(Boolean),
+      imagenes: [b.urlImagen, b.urlImagen2, b.urlImagen3, b.urlImagen4, b.urlImagen5].filter(Boolean),
       contenido: b.contenido || '',
       contenido2: b.contenido2 || '',
       contenido3: b.contenido3 || '',
@@ -93,20 +91,9 @@ async function cargarBlog() {
 watch(id, cargarBlog, { immediate: true })
 
 watch(
-  () => [form.urlImagen, ...form.extras],
+  () => form.imagenes[0],
   () => (imagenesRotas.value = {})
 )
-
-/* ---------- Imágenes extra ---------- */
-async function agregarImagen() {
-  if (form.extras.length >= MAX_EXTRAS) return
-  form.extras.push('')
-  await nextTick()
-  document.getElementById(`extra-${form.extras.length - 1}`)?.focus()
-}
-function quitarImagen(i) {
-  form.extras.splice(i, 1)
-}
 
 /* ---------- Párrafos ---------- */
 async function agregarParrafo() {
@@ -123,22 +110,21 @@ function quitarParrafo(n) {
 }
 
 /* ---------- Validación ---------- */
+const imagenPrincipal = computed(() => (form.imagenes[0] || '').trim())
 const contenidoCorto = computed(() => form.contenido.trim().length > 0 && form.contenido.trim().length < MIN_CONTENIDO)
-const extrasInvalidas = computed(() => form.extras.some((u) => u.trim() && !esUrl(u)))
 const formularioValido = computed(
   () =>
     form.titulo.trim() !== '' &&
     form.titulo.length <= MAX_TITULO &&
-    esUrl(form.urlImagen) &&
+    Boolean(imagenPrincipal.value) &&
     form.contenido.trim().length >= MIN_CONTENIDO &&
-    !extrasInvalidas.value
+    !subiendoImg.value
 )
 const faltantes = computed(() => {
   const f = []
   if (!form.titulo.trim() || form.titulo.length > MAX_TITULO) f.push('título')
-  if (!esUrl(form.urlImagen)) f.push('imagen')
+  if (!imagenPrincipal.value) f.push('imagen')
   if (form.contenido.trim().length < MIN_CONTENIDO) f.push('contenido')
-  if (extrasInvalidas.value) f.push('URL extra')
   return f
 })
 const textoFalta = computed(() => (faltantes.value.length ? 'Falta: ' + faltantes.value.join(', ') : ''))
@@ -158,7 +144,7 @@ const fechaPrevia = computed(() => {
   const d = fechaOriginal.value ? new Date(fechaOriginal.value) : new Date()
   return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
 })
-const extrasValidas = computed(() => form.extras.filter(esUrl).length)
+const extrasValidas = computed(() => Math.max(0, form.imagenes.length - 1))
 
 /* ---------- Guardar ---------- */
 async function guardar() {
@@ -166,17 +152,17 @@ async function guardar() {
   guardando.value = true
   error.value = ''
   errores.value = {}
-  const extras = form.extras.map((u) => u.trim()).filter(Boolean)
+  const imgs = form.imagenes.map((u) => u.trim()).filter(Boolean)
   const payload = {
     titulo: form.titulo.trim(),
     contenido: form.contenido.trim(),
     contenido2: parrafos.value >= 2 ? form.contenido2.trim() || null : null,
     contenido3: parrafos.value >= 3 ? form.contenido3.trim() || null : null,
-    urlImagen: form.urlImagen.trim(),
-    urlImagen2: extras[0] || null,
-    urlImagen3: extras[1] || null,
-    urlImagen4: extras[2] || null,
-    urlImagen5: extras[3] || null,
+    urlImagen: imgs[0] || '',
+    urlImagen2: imgs[1] || null,
+    urlImagen3: imgs[2] || null,
+    urlImagen4: imgs[3] || null,
+    urlImagen5: imgs[4] || null,
   }
   try {
     if (esEdicion.value) {
@@ -257,74 +243,18 @@ async function guardar() {
           <h2 class="seccion-titulo"><span class="num">2</span> Imágenes</h2>
 
           <div class="campo">
-            <label for="urlImagen">Imagen principal</label>
-            <div class="campo-imagen" :class="{ 'borde-error': errorCampo('urlImagen') || (form.urlImagen && !esUrl(form.urlImagen)) }">
-              <div class="lienzo">
-                <img
-                  v-if="esUrl(form.urlImagen) && !imagenesRotas.principal"
-                  :src="form.urlImagen.trim()"
-                  alt="Imagen principal"
-                  @error="imagenesRotas.principal = true"
-                />
-                <div v-else class="lienzo-vacio">
-                  <Icono :nombre="imagenesRotas.principal ? 'sinImagen' : 'imagen'" :tamano="28" />
-                  <span>{{ imagenesRotas.principal ? 'No se pudo cargar' : 'Pega una URL abajo' }}</span>
-                </div>
-              </div>
-              <div class="url-fila">
-                <Icono nombre="enlace" :tamano="16" />
-                <input
-                  id="urlImagen"
-                  v-model="form.urlImagen"
-                  type="url"
-                  required
-                  maxlength="500"
-                  placeholder="https://ejemplo.com/planta.jpg"
-                />
-              </div>
-            </div>
-            <small v-if="errorCampo('urlImagen')" class="msg-error">{{ errorCampo('urlImagen') }}</small>
-            <small v-else-if="form.urlImagen && !esUrl(form.urlImagen)" class="msg-error">
-              Debe empezar con http:// o https://
-            </small>
-          </div>
-
-          <div class="campo">
             <div class="etiqueta-fila">
-              <span class="etiqueta">Adicionales <span class="opcional">opcional</span></span>
-              <small class="contador">{{ form.extras.length }}/{{ MAX_EXTRAS }}</small>
+              <span class="etiqueta">Imágenes del blog <span class="opcional">primera = principal</span></span>
+              <small class="contador">{{ form.imagenes.length }}/{{ MAX_IMAGENES }}</small>
             </div>
-            <div class="miniaturas">
-              <div v-for="(url, i) in form.extras" :key="i" class="mini">
-                <div class="mini-img" :class="{ 'borde-error': errorCampo(`urlImagen${i + 2}`) || (url && !esUrl(url)) }">
-                  <img
-                    v-if="esUrl(url) && !imagenesRotas['e' + i]"
-                    :src="url.trim()"
-                    :alt="`Imagen adicional ${i + 1}`"
-                    @error="imagenesRotas['e' + i] = true"
-                  />
-                  <Icono v-else :nombre="imagenesRotas['e' + i] ? 'sinImagen' : 'imagen'" :tamano="22" />
-                  <button type="button" class="mini-quitar" :aria-label="`Quitar imagen ${i + 1}`" @click="quitarImagen(i)">
-                    <Icono nombre="cerrar" :tamano="14" />
-                  </button>
-                </div>
-                <input
-                  :id="`extra-${i}`"
-                  v-model="form.extras[i]"
-                  type="url"
-                  maxlength="500"
-                  :aria-label="`URL imagen adicional ${i + 1}`"
-                  placeholder="https://..."
-                  :class="{ 'borde-error': errorCampo(`urlImagen${i + 2}`) || (url && !esUrl(url)) }"
-                />
-                <small v-if="errorCampo(`urlImagen${i + 2}`)" class="msg-error">{{ errorCampo(`urlImagen${i + 2}`) }}</small>
-                <small v-else-if="url && !esUrl(url)" class="msg-error">URL no válida</small>
-              </div>
-              <button v-if="form.extras.length < MAX_EXTRAS" type="button" class="mini-agregar" aria-label="Agregar imagen" @click="agregarImagen">
-                <Icono nombre="agregar" :tamano="20" />
-                <span>Agregar</span>
-              </button>
-            </div>
+            <SubirImagenes
+              v-model="form.imagenes"
+              tipo="blog"
+              :maximo="MAX_IMAGENES"
+              :disabled="guardando"
+              @subiendo="subiendoImg = $event"
+            />
+            <small v-if="errorCampo('urlImagen')" class="msg-error">{{ errorCampo('urlImagen') }}</small>
           </div>
         </section>
 
@@ -388,8 +318,8 @@ async function guardar() {
           <h2 class="previa-titulo">Vista previa</h2>
           <article class="tarjeta-blog">
             <img
-              v-if="esUrl(form.urlImagen) && !imagenesRotas.principal"
-              :src="form.urlImagen.trim()"
+              v-if="imagenPrincipal && !imagenesRotas.principal"
+              :src="imagenPrincipal"
               alt="Vista previa de la imagen principal"
               class="img-blog"
               @error="imagenesRotas.principal = true"
