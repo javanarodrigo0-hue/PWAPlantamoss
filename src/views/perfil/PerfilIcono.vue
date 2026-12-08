@@ -22,6 +22,7 @@ import {
   Trash2,
   ArrowRight,
   Check,
+  Heart, 
 } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -50,6 +51,7 @@ const ICONOS = {
   basura: Trash2,
   flecha: ArrowRight,
   palomita: Check,
+  corazon: Heart,
 }
 
 const componente = computed(() => ICONOS[props.nombre] || CircleAlert)

@@ -9,10 +9,16 @@ import PlantaDetalleModal from '@/components/PlantaDetalleModal.vue'
 import PanelSelect from '@/components/panel/PanelSelect.vue'
 import { CLIMAS, LUCES, etiquetaClima, etiquetaLuz } from '@/utils/plantas'
 import { useInsigniasStore } from '@/stores/insignias'
+import { useFavoritasStore } from '@/stores/favoritas'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const insignias = useInsigniasStore()
+const favoritas = useFavoritasStore()
+const auth = useAuthStore()
+
+favoritas.inicializar(auth.user)
 
 // Abre el detalle de una planta y cuenta la visita para las insignias y contador de vistas.
 function abrirPlanta(p) {
@@ -189,28 +195,65 @@ onBeforeUnmount(() => clearTimeout(debounce))
             <span>{{ g.titulo }}</span>
             <small class="titulo-region-cuenta">{{ g.lista.length }}</small>
           </h3>
-          <div class="cuadricula-flora">
-            <button
-              v-for="p in g.lista"
-              :key="p.idPlanta"
-              type="button"
-              class="tarjeta-flora"
-              :aria-label="`Ver detalles de ${p.nombrePlanta}`"
-              @click="abrirPlanta(p)"
-            >
-              <PlantaImagen :src="p.urlImagen" :alt="p.nombrePlanta" />
-              <div class="contenido-botanico">
-                <div>
-                  <h3>{{ p.letraInicial }} - {{ p.nombrePlanta }}</h3>
-                  <p v-if="p.nombreCientifico" class="cientifico"><em>{{ p.nombreCientifico }}</em></p>
-                </div>
-                <div class="chips chips-tarjeta">
-                  <span v-if="etiquetaClima(p.tipoClima)" class="chip chip-clima"><Icono :nombre="etiquetaClima(p.tipoClima).icono" :tamano="14" /> {{ etiquetaClima(p.tipoClima).etiqueta }}</span>
-                  <span v-if="etiquetaLuz(p.luzSol)" class="chip chip-luz"><Icono :nombre="etiquetaLuz(p.luzSol).icono" :tamano="14" /> {{ etiquetaLuz(p.luzSol).etiqueta }}</span>
-                </div>
-              </div>
-            </button>
-          </div>
+
+<div
+  v-for="p in g.lista"
+  :key="p.idPlanta"
+  class="tarjeta-flora-contenedor"
+>
+  <button
+    type="button"
+    class="tarjeta-flora"
+    :aria-label="`Ver detalles de ${p.nombrePlanta}`"
+    @click="abrirPlanta(p)"
+  >
+    <PlantaImagen
+      :src="p.urlImagen"
+      :alt="p.nombrePlanta"
+    />
+
+    <div class="contenido-botanico">
+      <div>
+        <h3>{{ p.letraInicial }} - {{ p.nombrePlanta }}</h3>
+
+        <p v-if="p.nombreCientifico" class="cientifico">
+          <em>{{ p.nombreCientifico }}</em>
+        </p>
+      </div>
+
+      <div class="chips chips-tarjeta">
+        <span
+          v-if="etiquetaClima(p.tipoClima)"
+          class="chip chip-clima"
+        >
+          <Icono :nombre="etiquetaClima(p.tipoClima).icono" :tamano="14" />
+          {{ etiquetaClima(p.tipoClima).etiqueta }}
+        </span>
+
+        <span
+          v-if="etiquetaLuz(p.luzSol)"
+          class="chip chip-luz"
+        >
+          <Icono :nombre="etiquetaLuz(p.luzSol).icono" :tamano="14" />
+          {{ etiquetaLuz(p.luzSol).etiqueta }}
+        </span>
+      </div>
+    </div>
+  </button>
+
+  <button
+    type="button"
+    class="boton-favorita"
+    :class="{ activa: favoritas.esFavorita(p.idPlanta) }"
+    :aria-label="favoritas.esFavorita(p.idPlanta)
+      ? 'Quitar de favoritos'
+      : 'Agregar a favoritos'"
+    :aria-pressed="favoritas.esFavorita(p.idPlanta)"
+    @click.stop="favoritas.toggle(p)"
+  >
+    <Icono nombre="corazon" :tamano="21" />
+  </button>
+</div>
         </section>
       </template>
     </div>
@@ -278,4 +321,44 @@ onBeforeUnmount(() => clearTimeout(debounce))
   .boton-limpiar { width: 100%; }
   .titulo-region { font-size: 1.2rem; }
 }
+
+
+.tarjeta-flora-contenedor {
+  position: relative;
+  min-width: 0;
+}
+
+.boton-favorita {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: white;
+  color: #718078;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  transition: 0.2s ease;
+}
+
+.boton-favorita:hover {
+  transform: scale(1.1);
+  color: #d64b60;
+}
+
+.boton-favorita.activa {
+  color: #d64b60;
+  background: #fff0f2;
+}
+
+.boton-favorita.activa svg {
+  fill: #d64b60;
+}
+
 </style>

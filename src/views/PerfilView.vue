@@ -10,12 +10,21 @@ import PasswordInput from './auth/components/PasswordInput.vue'
 import PerfilIcono from './perfil/PerfilIcono.vue'
 import InsigniasGrid from '@/components/insignias/InsigniasGrid.vue'
 import { useInsigniasStore } from '@/stores/insignias'
+import { useFavoritasStore } from '@/stores/favoritas'
+import PlantaImagen from '@/components/PlantaImagen.vue'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const toast = useToast()
 const insignias = useInsigniasStore()
+const favoritas = useFavoritasStore()
+
+watch(
+  () => auth.user,
+  (usuario) => favoritas.inicializar(usuario),
+  { immediate: true }
+)
 
 const user = computed(() => auth.user || {})
 const rol = computed(() => user.value.role || 'user')
@@ -77,6 +86,7 @@ const PESTANAS = [
   { id: 'resumen', texto: 'Resumen', icono: 'resumen' },
   { id: 'datos', texto: 'Datos personales', icono: 'usuario' },
   { id: 'insignias', texto: 'Insignias', icono: 'insignia' },
+  { id: 'favoritas', texto: 'Mis favoritas', icono: 'corazon' },
   { id: 'seguridad', texto: 'Seguridad', icono: 'escudo' },
   { id: 'cuenta', texto: 'Cuenta', icono: 'engrane' },
 ]
@@ -431,6 +441,79 @@ async function eliminarCuenta() {
           <InsigniasGrid />
         </div>
       </section>
+
+
+<!-- ============ MIS FAVORITAS ============ -->
+<section
+  v-show="pestana === 'favoritas'"
+  id="panel-favoritas"
+  role="tabpanel"
+  aria-labelledby="tab-favoritas"
+  tabindex="0"
+  class="panel-tab"
+>
+  <div class="tarjeta">
+    <div class="tarjeta-cabecera">
+      <h2 class="tarjeta-titulo">
+        Mis plantas favoritas
+      </h2>
+
+      <p class="favoritas-descripcion">
+        Aquí encontrarás las plantas que has guardado.
+      </p>
+    </div>
+
+    <div v-if="favoritas.plantas.length" class="favoritas-grid">
+      <article
+        v-for="planta in favoritas.plantas"
+        :key="planta.idPlanta"
+        class="favorita-card"
+      >
+        <PlantaImagen
+          :src="planta.urlImagen"
+          :alt="planta.nombrePlanta"
+        />
+
+        <div class="favorita-info">
+          <h3>{{ planta.nombrePlanta }}</h3>
+
+          <p v-if="planta.nombreCientifico">
+            <em>{{ planta.nombreCientifico }}</em>
+          </p>
+
+          <span v-if="planta.nombreEstado">
+            {{ planta.nombreEstado }}
+          </span>
+
+          <button
+            type="button"
+            class="boton-quitar-favorita"
+            @click="favoritas.quitar(planta.idPlanta)"
+          >
+            <PerfilIcono nombre="basura" :tamano="16" />
+            Quitar de favoritos
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <div v-else class="favoritas-vacias">
+      <PerfilIcono nombre="hoja" :tamano="40" />
+
+      <h3>Aún no tienes plantas favoritas</h3>
+
+      <p>
+        Explora nuestro catálogo y guarda las plantas
+        que más te gusten.
+      </p>
+
+      <RouterLink to="/catalogo" class="boton-perfil">
+        Explorar catálogo
+      </RouterLink>
+    </div>
+  </div>
+</section>
+
 
       <!-- ============ SEGURIDAD ============ -->
       <section
@@ -964,4 +1047,100 @@ async function eliminarCuenta() {
   .tab-indicador,
   .panel-tab { transition: none; animation: none; }
 }
+
+
+.favoritas-descripcion {
+  color: #718078;
+  font-size: 0.92rem;
+  margin: 5px 0 20px;
+}
+
+.favoritas-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(230px, 100%), 1fr)
+  );
+  gap: 20px;
+}
+
+.favorita-card {
+  overflow: hidden;
+  border: 1px solid #e5e9e6;
+  border-radius: 14px;
+  background: white;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.favorita-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+}
+
+.favorita-card .planta-imagen {
+  height: 180px;
+}
+
+.favorita-info {
+  padding: 15px;
+}
+
+.favorita-info h3 {
+  margin: 0 0 5px;
+  color: #1d2b22;
+  font-size: 1rem;
+}
+
+.favorita-info p {
+  color: #718078;
+  font-size: 0.85rem;
+  margin: 0 0 8px;
+}
+
+.favorita-info span {
+  display: block;
+  color: #718078;
+  font-size: 0.82rem;
+  margin-bottom: 12px;
+}
+
+.boton-quitar-favorita {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #f1cccc;
+  border-radius: 9px;
+  background: #fff5f5;
+  color: #bd4242;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.boton-quitar-favorita:hover {
+  background: #ffe8e8;
+}
+
+.favoritas-vacias {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 45px 15px;
+  color: #718078;
+  gap: 12px;
+}
+
+.favoritas-vacias h3 {
+  color: #1d2b22;
+  margin: 0;
+}
+
+.favoritas-vacias p {
+  max-width: 380px;
+  margin: 0 0 10px;
+}
+
 </style>
