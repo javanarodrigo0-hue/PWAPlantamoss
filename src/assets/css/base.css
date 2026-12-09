@@ -604,3 +604,15 @@ h1.color-verde, h2.color-verde { color: var(--titulo) !important; }
 
 /* Íconos lucide que escalan con el font-size del contenedor (reemplazan a los emojis) */
 .icono.icono-em { width: 1em; height: 1em; }
+
+
+/* ===== MODO OSCURO ===== */
+html.oscuro body {
+  background: #121512;
+  color: #e8e8e8;
+}
+
+html.oscuro a {
+  color: #81c784;
+}
+
