@@ -1,5 +1,7 @@
 <script setup>
 import Icono from '@/components/Icono.vue'
+import BotonModoOscuro from '@/components/BotonModoOscuro.vue'
+
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import AppHeader from '@/layouts/AppHeader.vue'
@@ -89,6 +91,8 @@ const claveVista = computed(() => (esPanel.value ? 'panel' : route.path))
   </main>
   <AppFooter v-if="!esPanel" />
   <ToastContainer />
+  <BotonModoOscuro />
+
   <InsigniaGanadaModal v-if="auth.isAuth" />
   <LalaBoton v-if="auth.isAuth && !esPanel" />
 </template>
