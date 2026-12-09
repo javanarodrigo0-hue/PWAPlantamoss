@@ -11,6 +11,13 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    strictPort: true
+    strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'https://api.plantamoss.online',
+        changeOrigin: true,
+        secure: true
+      }
+    }
   }
 })

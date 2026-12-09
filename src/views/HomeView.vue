@@ -1,4 +1,5 @@
 <script setup>
+import RecomendadorModal from '@/components/RecomendadorModal.vue'
 import Icono from '@/components/Icono.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -120,6 +121,13 @@ function abrirPlantaMasVista(p) {
       }
     })
     .catch(() => {})
+}
+
+/* ---------- Recomendador interactivo ---------- */
+const mostrarRecomendador = ref(false)
+function verPlantaRecomendada(p) {
+  mostrarRecomendador.value = false
+  abrirPlantaMasVista(p)
 }
 
 /* ---------- Noticias cerca de ti (IA) ---------- */
@@ -322,7 +330,6 @@ onMounted(() => {
         <p class="saludo-linea">¿Qué vamos a explorar hoy?</p>
       </header>
 
-
       <!-- Clima -->
       <section class="tarjeta-inicio">
         <div class="clima-cabecera">
@@ -334,7 +341,7 @@ onMounted(() => {
         <div class="clima-grid">
           <template v-if="cargandoClima">
             <div v-for="c in (ciudades.length ? ciudades : 6)" :key="c.id || c" class="clima-card">
-              <div class="clima-ciudad">{{ c.ciudad || ' ' }}</div>
+              <div class="clima-ciudad">{{ c.ciudad || ' ' }}</div>
               <div class="skeleton clima-sk-temp"></div>
               <div class="skeleton skeleton-linea corta"></div>
             </div>
@@ -370,6 +377,20 @@ onMounted(() => {
       </section>
 
       <AccesosRapidos :accesos="accesos" />
+
+      <!-- Recomendador interactivo -->
+      <section class="tarjeta-inicio banner-recomendador">
+        <div class="recomendador-info">
+          <span class="badge-nuevo"><Icono nombre="destello" :tamano="13" /> Recomendador interactivo</span>
+          <h2 class="recomendador-titulo">¿No sabes qué planta elegir para tu espacio?</h2>
+          <p class="recomendador-texto">
+            Responde 3 preguntas rápidas sobre tu estado, clima y luz, y te sugerimos la flora mexicana ideal para ti.
+          </p>
+        </div>
+        <button type="button" class="boton-recomendador" @click="mostrarRecomendador = true">
+          <Icono nombre="hoja" :tamano="18" /> Descubrir mi planta ideal
+        </button>
+      </section>
 
       <!-- Plantas destacadas -->
       <section class="tarjeta-inicio">
@@ -545,6 +566,12 @@ onMounted(() => {
         <button type="button" class="boton-natural boton-modal" @click="plantaModal = null">Entendido</button>
       </template>
     </BaseModal>
+
+    <RecomendadorModal
+      :show="mostrarRecomendador"
+      @close="mostrarRecomendador = false"
+      @ver-planta="verPlantaRecomendada"
+    />
 
     <PlantaDetalleModal :show="!!plantaDetalle" :planta="plantaDetalle" @close="plantaDetalle = null" />
   </div>
@@ -818,6 +845,65 @@ onMounted(() => {
 }
 .boton-modal { width: 100%; margin-top: 0; }
 
+/* ---------- Banner Recomendador ---------- */
+.banner-recomendador {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #f1f8f3 0%, #ffffff 70%);
+  border-color: #cfe0d5;
+}
+.recomendador-info {
+  flex: 1;
+  min-width: 240px;
+}
+.badge-nuevo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e2f1e7;
+  color: #2b5e3f;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+.recomendador-titulo {
+  margin: 0 0 6px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #1d2b22;
+}
+.recomendador-texto {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #4f5e55;
+  line-height: 1.45;
+}
+.boton-recomendador {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #2b5e3f;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 18px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: background 0.2s, transform 0.15s;
+}
+.boton-recomendador:hover {
+  background: #234d34;
+  transform: translateY(-1px);
+}
+
 @media (max-width: 640px) {
   .inicio-contenedor { padding: 0 16px; }
   .inicio-cuerpo { gap: 16px; padding-top: 18px; }
@@ -829,4 +915,3 @@ onMounted(() => {
   .clima-card { padding: 12px; }
 }
 </style>
-
